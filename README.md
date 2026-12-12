@@ -72,7 +72,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 .venv\Scripts\python.exe -m ruff check app tests --select E4,E7,E9,F,I
 ```
 
-*(За активованого `.venv` у `PowerShell`, `CMD` або `Git Bash` достатньо викликати `python -m pytest -q` та `python -m ruff check app tests --select E4,E7,E9,F,I`.)*
+*(За активованого `.venv` у `PowerShell`, `CMD` або `Git Bash` достатньо викликати `python -m pytest -q` та `python -m ruff check app tests --select E4,E7,E9,F,I`. Актуальний набір `T1` налічує **145 тестів**: `135` базових тестів `T0` з ЛР2 та `10` додаткових тестів у `tests/test_lr3_extensions.py` з ЛР3.)*
 
 ---
 
@@ -150,4 +150,4 @@ curl.exe -s http://127.0.0.1:8000/issues/1/comments
 - [`docs/traceability.csv`](docs/traceability.csv) — матриця простежуваності вимог і тестів
 - [`docs/experiment-lr2.csv`](docs/experiment-lr2.csv) — результати мікроексперименту (`no-AI` vs `AI + Skill`)
 - [`docs/ai-log.md`](docs/ai-log.md) — журнал взаємодії з AI-асистентом
-- [`docs/lab-01.md`](docs/lab-01.md), [`docs/lab-02.md`](docs/lab-02.md) — звіти з ЛР1 та ЛР2
+- [`docs/lab-01.md`](docs/lab-01.md), [`docs/lab-02.md`](docs/lab-02.md), [`docs/lab-03.md`](docs/lab-03.md) — звіти з ЛР1, ЛР2 та ЛР3

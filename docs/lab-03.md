@@ -42,8 +42,8 @@
 
 | № | Тестовий випадок у `tests/test_lr3_extensions.py` | Джерело | FR / AC / Розділ контракту | Перевірений маршрут / дія та очікуваний стан після повторного `GET` |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | `test_patch_issue_atomicity_valid_priority_with_invalid_assignee` | AI | `FR-03, FR-05, FR-07` / `AC-04-02, AC-04-03` | `PATCH /issues/{id}` із `{"priority": "high", "assignee_id": 999}` → `422`; повторний `GET` підтверджує `priority="low"`, `assignee_id=1` |
-| 2 | `test_create_and_get_issue_with_apostrophe_in_title` | AI | `FR-01, FR-02, FR-07` / `AC-01-01, AC-03-01` | `POST /issues` із `{"title": "O'Brien"}` → `201`; повторний `GET /issues/{id}` повертає точний рядок `"O'Brien"` |
+| 1 | `test_patch_issue_atomicity_valid_priority_with_invalid_assignee` | AI | `FR-03, FR-05, FR-07` / `AC-04-02, AC-04-03` | `PATCH /issues/{id}` із `{"priority": "high", "assignee_id": 999}` → `422`; повторний `GET` підтверджує `priority="medium"`, `assignee_id=1` |
+| 2 | `test_create_and_get_issue_with_apostrophe_in_title` | AI | `FR-01, FR-02, FR-07` / `AC-01-01, AC-03-01` | `POST /issues` із контрольною назвою `"Save button"` та `"O'Brien"` → `201`; повторний `GET /issues/{id}` повертає точні рядки `"Save button"` і `"O'Brien"` |
 | 3 | `test_closed_issue_rejects_reopen_transitions[OPEN]` | AI | `FR-04` / `AC-05-02, AC-06-02` | `PATCH /issues/{id}/status` (`CLOSED → OPEN`) → `409`; повторний `GET` фіксує `status="CLOSED"` |
 | 4 | `test_closed_issue_rejects_reopen_transitions[IN_PROGRESS]` | AI | `FR-04` / `AC-05-02, AC-06-02` | `PATCH /issues/{id}/status` (`CLOSED → IN_PROGRESS`) → `409`; повторний `GET` фіксує `status="CLOSED"` |
 | 5 | `test_db_update_issue_empty_updates_returns_existing_row` | AI | `FR-03, FR-07` / `AC-03-01` (§6 п. 3) | `database.update_issue(db_path, id, {})` (`database.py:182`) повертає запис; повторний `GET` — `200 OK` без змін |
@@ -62,7 +62,7 @@
 | Мутація (гілка, коміт) | Внесений дефект | Виявлено в `T0`? | Виявлено в `T1`? | Тести-детектори та фактичний симптом з логів прогону |
 | :--- | :--- | :--- | :--- | :--- |
 | **`M1`** (`lr3-m1`, `16fa4c7`) | У `app/services.py` до `ALLOWED_STATUS_TRANSITIONS[CLOSED]` додано `IssueStatus.OPEN` (дозволено реопен закритої заявки з кодом `200`) | **Так** (`1 failed, 134 passed`, `t0-m1.log`) | **Так** (`2 failed, 143 passed`, `t1-m1.log`) | `T0`: `test_t08_status_transition_matrix_and_idempotency` (`assert 200 == 409`).<br>`T1`: додатково `test_closed_issue_rejects_reopen_transitions[OPEN]` (`assert 200 == 409`). |
-| **`M2`** (`lr3-m2`, `31d16b2`) | У `app/services.py::update_issue` поля `(title, description, priority)` записуються в БД до перевірки існування `assignee_id` | **Так** (`1 failed, 134 passed`, `t0-m2.log`) | **Так** (`2 failed, 143 passed`, `t1-m2.log`) | `T0`: `test_t14_patch_atomicity_forbidden_fields_and_status_rejection[payload0]` (`title` став `'Valid New Title'`).<br>`T1`: додатково `test_patch_issue_atomicity_valid_priority_with_invalid_assignee` (`priority` став `'high'` замість `'low'`). |
+| **`M2`** (`lr3-m2`, `31d16b2`) | У `app/services.py::update_issue` поля `(title, description, priority)` записуються в БД до перевірки існування `assignee_id` | **Так** (`1 failed, 134 passed`, `t0-m2.log`) | **Так** (`2 failed, 143 passed`, `t1-m2.log`) | `T0`: `test_t14_patch_atomicity_forbidden_fields_and_status_rejection[payload0]` (`title` став `'Valid New Title'`).<br>`T1`: додатково `test_patch_issue_atomicity_valid_priority_with_invalid_assignee` (`priority` став `'high'` замість `'medium'`). |
 | **`M3`** (`lr3-m3`, `dd9989a`) | У `app/database.py::insert_issue` поле `title` підставлено в `INSERT INTO issues` через f-string `VALUES ('{title}', ...)` замість `?` | **Ні** (`135 passed`, дефект пропущено, `t0-m3.log`) | **Так** (`1 failed, 144 passed`, `t1-m3.log`) | `T0`: жоден заголовок у базових тестах не містив апострофа `'`.<br>`T1`: `test_create_and_get_issue_with_apostrophe_in_title` впав із `sqlite3.OperationalError: near "Brien": syntax error`. |
 
 ---
@@ -99,14 +99,14 @@
 ### Картка дефекту M2 — Порушення атомарності часткового `PATCH /issues/{id}`
 * **Гілка та коміт**: `lr3-m2`, мутація `31d16b2` (діагностична демонстрація часткового запису).
 * **Відтворення та спостережуваний збій ([`reports/lr3/t1-m2.log`](../reports/lr3/t1-m2.log))**:
-  1. **Стан до `PATCH`**: створено відкриту заявку з `priority="low"` та `assignee_id=1`.
+  1. **Стан до `PATCH`**: створено відкриту заявку з `priority="medium"` та `assignee_id=1`.
   2. **Запит**: `PATCH /issues/{id}` із комбінованим пакетом `{"priority": "high", "assignee_id": 999}` повертає очікуваний код `422 Unprocessable Entity`.
-  3. **Стан після повторного `GET /issues/{id}`**: база даних повертає **`priority="high"`** при `assignee_id=1` (`AssertionError: assert 'high' == 'low'` у `test_patch_issue_atomicity_valid_priority_with_invalid_assignee`; аналогічно в `test_t14_*` поле `title` змінилося на `'Valid New Title'`).
+  3. **Стан після повторного `GET /issues/{id}`**: база даних повертає **`priority="high"`** (замість початкового `"medium"`) при `assignee_id=1` (`AssertionError: assert 'high' == 'medium'` у `test_patch_issue_atomicity_valid_priority_with_invalid_assignee`; аналогічно в `test_t14_*` поле `title` змінилося на `'Valid New Title'`).
 * **Архітектурний механізм збереження атомарності в `R0`**: у еталонній реалізації принцип «все або нічого» (`AC-04-02`, Розділ 6 п. 5 `docs/requirements.md`) забезпечується дворівнево: (1) повна перевірка всіх полів вхідного JSON (включно з `AssigneeId` у `IssueUpdate`) виконується на рівні схеми Pydantic **до** виклику `services.update_issue` та звернення до SQLite; (2) сам запис у `database.update_issue` виконується одним SQL-оператором `UPDATE` всередині контекстного менеджера `with conn:`, який автоматично виконує `COMMIT` лише за успіху всієї операції або `ROLLBACK` транзакції у разі помилки БД.
 
 ### Картка дефекту M3 — Непараметризований SQL у `insert_issue` (`fail → fix → pass`)
 * **Гілка та коміти**: `lr3-m3`, мутація `dd9989a` → виправлення `5ccd73d`.
-* **Симптом (`fail`, [`reports/lr3/t1-m3.log`](../reports/lr3/t1-m3.log))**: під час `POST /issues` із `{"title": "O'Brien"}` тест `test_create_and_get_issue_with_apostrophe_in_title` падає з необробленим винятком `sqlite3.OperationalError: near "Brien": syntax error` на рядку `VALUES ('{title}', ?, ?, ?, ?, ?)` у `app/database.py`. Набір `T0` цю мутацію повністю пропустив (`135 passed`, `t0-m3.log`).
+* **Симптом (`fail`, [`reports/lr3/t1-m3.log`](../reports/lr3/t1-m3.log))**: контрольна назва `"Save button"` створюється (`201 Created`) та точно відтворюється при `GET /issues/{id}` (`200 OK`), проте під час `POST /issues` із `{"title": "O'Brien"}` тест `test_create_and_get_issue_with_apostrophe_in_title` падає з необробленим винятком `sqlite3.OperationalError: near "Brien": syntax error` на рядку `VALUES ('{title}', ?, ?, ?, ?, ?)` у `app/database.py`. Набір `T0` цю мутацію повністю пропустив (`135 passed`, `t0-m3.log`).
 * **Порівняння звітів сканера `Bandit` (`bandit-r0.json` → `bandit-m3.json` → `bandit-m3-fixed.json`)**:
   * У базовому [`reports/lr3/bandit-r0.json`](../reports/lr3/bandit-r0.json) та у виправленому [`reports/lr3/bandit-m3-fixed.json`](../reports/lr3/bandit-m3-fixed.json) зафіксовано **лише `1` хибне спрацювання (`FP`) `B608`** у `app/database.py:196` (`update_issue`, де назви колонок жорстко обмежені білим списком `UPDATABLE_ISSUE_COLUMNS`, а значення параметризовані; див. Розділ 7).
   * У дефектному [`reports/lr3/bandit-m3.json`](../reports/lr3/bandit-m3.json) до нього додалося **реальне спрацювання (`TP`) `B608: hardcoded_sql_expressions`** (`Severity: MEDIUM`, `Confidence: MEDIUM`, `CWE-89`) у функції `insert_issue` (виклик `conn.execute` у `app/database.py:104`, f-string у рядках `105–115`; сумарно `2` попередження), яке **повністю зникло** після повернення параметризації `?` ([`reports/lr3/m3-fix.diff`](../reports/lr3/m3-fix.diff), зниження `2 → 1` до базового стану `R0`):
@@ -133,7 +133,7 @@
   +                (title, description, status, priority, assignee_id, created_at),
                )
   ```
-* **Перевірка (`pass`, [`reports/lr3/t1-m3-fixed.log`](../reports/lr3/t1-m3-fixed.log))**: `POST /issues` повертає `201 Created`, повторний `GET /issues/{id}` повертає точний рядок `"O'Brien"` без спотворень чи екранування, повний прогін `T1` — **`145 passed`** (`5.42 с`).
+* **Перевірка (`pass`, [`reports/lr3/t1-m3-fixed.log`](../reports/lr3/t1-m3-fixed.log))**: `POST /issues` для контрольної назви `"Save button"` та назви з апострофом `"O'Brien"` повертає `201 Created`, повторний `GET /issues/{id}` повертає точні рядки `"Save button"` і `"O'Brien"` (`200 OK`) без спотворень чи екранування, повний прогін `T1` — **`145 passed`** (`5.42 с`).
 
 ---
 

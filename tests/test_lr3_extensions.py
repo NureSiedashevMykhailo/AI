@@ -14,14 +14,14 @@ def test_patch_issue_atomicity_valid_priority_with_invalid_assignee(
     """FR: FR-03, FR-05, FR-07.
     AC: AC-04-02, AC-04-03.
     Очікуваний результат після повторного GET: GET /issues/{id} повертає 200 OK,
-    початковий priority="low" та початковий assignee_id=1 залишаються без змін.
+    початковий priority="medium" та початковий assignee_id=1 залишаються без змін.
     """
     create_resp = client.post(
         "/issues",
         json={
             "title": "Atomic patch check",
             "description": "Verify all-or-nothing validation",
-            "priority": "low",
+            "priority": "medium",
             "assignee_id": 1,
         },
     )
@@ -39,7 +39,7 @@ def test_patch_issue_atomicity_valid_priority_with_invalid_assignee(
     get_resp = client.get(f"/issues/{issue_id}")
     assert get_resp.status_code == 200
     persisted = get_resp.json()
-    assert persisted["priority"] == "low"
+    assert persisted["priority"] == "medium"
     assert persisted["assignee_id"] == 1
     assert persisted == initial_issue
 
@@ -48,8 +48,18 @@ def test_create_and_get_issue_with_apostrophe_in_title(client: TestClient) -> No
     """FR: FR-01, FR-02, FR-07.
     AC: AC-01-01, AC-03-01.
     Очікуваний результат після повторного GET: GET /issues/{id} повертає 200 OK
-    та точний рядок title="O'Brien" без екранування чи спотворень.
+    та точні рядки контрольної назви "Save button" і назви з апострофом "O'Brien"
+    без екранування чи спотворень.
     """
+    control_create = client.post("/issues", json={"title": "Save button"})
+    assert control_create.status_code == 201
+    control_issue = control_create.json()
+    assert control_issue["title"] == "Save button"
+
+    control_get = client.get(f"/issues/{control_issue['id']}")
+    assert control_get.status_code == 200
+    assert control_get.json()["title"] == "Save button"
+
     create_resp = client.post("/issues", json={"title": "O'Brien"})
     assert create_resp.status_code == 201
     created = create_resp.json()

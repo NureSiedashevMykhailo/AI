@@ -134,12 +134,14 @@ https://chatgpt.com/share/6af625a4-3318-83eb-a068-a8392979a45d
        (matches_status, matches_priority).
    - Межі обсягу: FR-08 (ClassifierService) зарезервовано на ЛР4.
 
-2. tests/ (conftest.py, test_issues.py, test_comments.py, test_users.py)
-   - 112 автотестів pytest на ізольованій тимчасовій SQLite БД (tmp_path / "test.db")
-     із перевіркою сценаріїв T01–T14, GET /users, ізоляції lifespan, порядку помилок
-     422 -> 404 -> 409, заборони bool як int та персистентності між перезапусками create_app.
+2. tests/ (conftest.py, test_issues.py, test_comments.py, test_users.py, test_lr3_extensions.py)
+   - 145 автотестів pytest (135 базових тестів T0 з ЛР2 та 10 додаткових тестів T1
+     у tests/test_lr3_extensions.py з ЛР3) на ізольованій тимчасовій SQLite БД
+     (tmp_path / "test.db") із перевіркою сценаріїв T01–T14, GET /users, ізоляції
+     lifespan, порядку помилок 422 -> 404 -> 409, заборони bool як int,
+     персистентності між перезапусками create_app, атомарності PATCH та збереження апострофа.
    - Перевірки після фінальних змін:
-     * .\.venv\Scripts\python.exe -m pytest -q -> 112 passed
+     * .\.venv\Scripts\python.exe -m pytest -q -> 145 passed
      * .\.venv\Scripts\python.exe -m ruff check app tests --select E4,E7,E9,F,I -> All checks passed!
 
 3. .agents/skills/tracker-slice/ (SKILL.md, references/slices.md)

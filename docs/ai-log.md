@@ -496,3 +496,28 @@
   * **Виправлення `M3` (`5ccd73d`, гілка `lr3-m3`)**: у `app/database.py::insert_issue` f-string `VALUES ('{title}', ?, ?, ?, ?, ?)` замінено на параметризований запит `VALUES (?, ?, ?, ?, ?, ?)` із передачею `(title, description, status, priority, assignee_id, created_at)` (`reports/lr3/m3-fix.diff`). Повторний запуск `Bandit` (`reports/lr3/bandit-m3-fixed.json`) підтвердив усунення `B608` у `insert_issue` (`0` попереджень для цієї функції; залишився лише відомий хибнопозитивний запис на рядку `196` з білим списком колонок `UPDATABLE_ISSUE_COLUMNS`, який вручну класифіковано як `FP` у реєстрі Кроку 11), а `pytest` показав `145 passed` (`reports/lr3/t1-m3-fixed.log`).
   * **Документація ЛР-03**: створено `docs/lab-03.md`, додано 10 рядків трасування для всіх тестів `tests/test_lr3_extensions.py` у `docs/traceability.csv` та додано Записи 19–22 у `docs/ai-log.md`. Звірено всі хеші комітів, дроби покриття з `coverage-t0.json` / `coverage-t1.json` та точність `TP / (TP + FP) = 5 / 6 (83.3%)`.
 * **Пов'язаний артефакт / Статус**: `docs/lab-03.md`, `docs/ai-log.md`, `docs/traceability.csv` — підготовлено та перевірено (рішення щодо фінального коміту за оператором).
+
+---
+
+## Запис 23. Точкові виправлення за зауваженнями рецензента ЛР-03 (`M2`, `M3`, `README.md`, `readme.txt`)
+
+* **Дата**: 12.12.2026
+* **Учасник**: Siedashev Mykhailo
+* **Інструмент / Модель**: Google Antigravity IDE (Режим: Agentic Mode) — Gemini 4 Hydrogen (High)
+* **Активність Skill**: `tracker-slice` — **не активовано** (точкове узгодження тестових передумов `M2`/`M3` у `tests/test_lr3_extensions.py` та актуалізація звітної документації без змін у `app/`).
+* **Етап**: Закриття зауважень рецензента після інтеграційного коміту `65c0f5f`.
+* **Мета**:
+  1. Уточнити передумову `M2` (`priority: "low" → "medium"`) у `tests/test_lr3_extensions.py` та `docs/lab-03.md` згідно з карткою `M2` методички (§8).
+  2. Додати перевірку контрольної назви `"Save button"` перед `"O'Brien"` для `M3` без зміни загальної кількості тестів (`145`).
+  3. Синхронізувати кількість тестів (`145`: `135` `T0` + `10` `T1`) та посилання на `docs/lab-03.md` у `README.md` і `readme.txt`.
+* **Переданий контекст**: `tests/test_lr3_extensions.py`, `docs/lab-03.md`, `README.md`, `readme.txt`, `docs/ai-log.md`, стан коміту `65c0f5f`.
+* **Що реалізовано та перевірено вручну**:
+  * `tests/test_lr3_extensions.py` та `docs/lab-03.md`:
+    * у `test_patch_issue_atomicity_valid_priority_with_invalid_assignee` початковий `priority` змінено на `"medium"` (оновлено docstring, перевірку `assert persisted["priority"] == "medium"`, таблиці й картку `M2` у `docs/lab-03.md`);
+    * у `test_create_and_get_issue_with_apostrophe_in_title` додано перевірку контрольної назви `"Save button"` (`POST /issues` → `201`, повторний `GET /issues/{id}` → `200`, `title == "Save button"`) перед `"O'Brien"`, оновлено docstring і картку `M3` у `docs/lab-03.md`.
+  * `README.md` та `readme.txt`: оновлено опис набору `T1` (`145` тестів: `135` базових `T0` з ЛР2 + `10` додаткових у `tests/test_lr3_extensions.py` з ЛР3), у `readme.txt` замінено застаріле число `112` на `145`, у `README.md` додано посилання на `docs/lab-03.md`.
+  * Код у `app/` не змінювався; загальна кількість тестів збережена (`145`).
+* **Спосіб перевірки**:
+  * `.\.venv\Scripts\python.exe -m pytest -q` → `145 passed, 1 warning`.
+  * `.\.venv\Scripts\python.exe -m ruff check app tests --select E4,E7,E9,F,I` → `All checks passed!`.
+* **Пов'язаний артефакт / Статус**: `tests/test_lr3_extensions.py`, `docs/lab-03.md`, `README.md`, `readme.txt`, `docs/ai-log.md` — оновлено та перевірено (коміт не виконувався — рішення за оператором).
