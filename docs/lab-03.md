@@ -18,6 +18,7 @@
 | **Мутація `M1` → виправлення `M1`** | `lr3-m1` | `16fa4c7` → `4a08626` | [`reports/lr3/t0-m1.log`](../reports/lr3/t0-m1.log), [`reports/lr3/t1-m1.log`](../reports/lr3/t1-m1.log), [`reports/lr3/m1-fix.diff`](../reports/lr3/m1-fix.diff), [`reports/lr3/t1-m1-fixed.log`](../reports/lr3/t1-m1-fixed.log) |
 | **Мутація `M2` (діагностика атомарності)** | `lr3-m2` | `31d16b2` | [`reports/lr3/t0-m2.log`](../reports/lr3/t0-m2.log), [`reports/lr3/t1-m2.log`](../reports/lr3/t1-m2.log) |
 | **Мутація `M3` → виправлення `M3`** | `lr3-m3` | `dd9989a` → `5ccd73d` | [`reports/lr3/t0-m3.log`](../reports/lr3/t0-m3.log), [`reports/lr3/t1-m3.log`](../reports/lr3/t1-m3.log), [`reports/lr3/bandit-m3.json`](../reports/lr3/bandit-m3.json), [`reports/lr3/m3-fix.diff`](../reports/lr3/m3-fix.diff), [`reports/lr3/bandit-m3-fixed.json`](../reports/lr3/bandit-m3-fixed.json), [`reports/lr3/t1-m3-fixed.log`](../reports/lr3/t1-m3-fixed.log) |
+| **Фінальна верифікація ЛР-03** | `main` (tag: `lab03-verified`) | `42398fd` (`42398fd61b5b3047ef2a17c5fbbb497134d45a41`) | Фінальний прогін `python -m pytest -q`: `145 passed, 1 warning in 7.92s` |
 
 ---
 
@@ -177,3 +178,5 @@
   1. *Відкритий режим експерименту*: один виконавець формував розширення `T1` та проєктував контрольовані мутації `M1–M3`, знаючи структуру тестів і коду, тому показник `Mutation Score = 100%` відображає цільову перевірку трьох класів дефектів, а не сліпий автоматизований мутаційний скринінг усього AST.
   2. *Один виконавець і мала вибірка мутацій ($N=3$)*: синтетичні мутації охоплюють ключові бізнес-інваріанти контракту (матрицю станів, атомарність `PATCH`, SQL-параметризацію), проте не покривають усіх можливих комбінаторних дефектів.
   3. *Масштаб кодової бази*: сервіс має компактний обсяг (`319` виконуваних інструкцій у `app/`), що полегшує досягнення `100%` рядкового покриття та `100%` точності AI за наявності формалізованого контракту ЛР1 (`docs/requirements.md`, `docs/api-contract.md`).
+
+* **Фінальне підтвердження (`lab03-verified`, `42398fd61b5b3047ef2a17c5fbbb497134d45a41`)**: фінальний запуск `python -m pytest -q` на зафіксованому стані `T1` завершився успішно — **`145 passed, 1 warning in 7.92s`** (`StarletteDeprecationWarning` у `fastapi/testclient.py`).
