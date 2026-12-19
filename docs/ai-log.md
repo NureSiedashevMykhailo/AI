@@ -586,4 +586,5 @@
   * `bandit -r app`: попередження `B310` повністю усунено (`0` попереджень у `app/triage.py`, `# nosec = 0`; залишився лише відомий `FP` `B608` на `app/database.py:196`).
   * `ruff check app tests scripts --select E4,E7,E9,F,I` → `All checks passed!`; `pytest -q` → `198 passed, 1 warning` (`135` `T0` + `10` `T1` + `53` тести ЛР-04).
   * `scripts/evaluate_triage.py --verify-offline` → `reports/lr4/offline-proof.md` (`0` зовнішніх мережевих викликів).
+* **Зовнішня перевірка (ChatGPT)**: [Сесія перевірки ЛР-04 у ChatGPT](https://chatgpt.com/share/6b2678c7-5d18-83eb-a38c-8f79f3296191).
 * **Пов'язаний артефакт / Статус**: `app/triage.py`, `data/triage-validation.jsonl`, `tests/test_lr4_triage.py`, `scripts/evaluate_triage.py`, `reports/lr4/baseline-disabled-v2.*`, `reports/lr4/metrics-v2.json`, `reports/lr4/validation-*`, `reports/lr4/comparison-v1-vs-v2.md`, `reports/lr4/offline-proof.md`, `README.md`, `docs/lab-04.md`, `docs/traceability.csv`, `docs/ai-log.md`, `readme.txt` — оновлено та перевірено (коміт не виконувався — рішення за оператором).

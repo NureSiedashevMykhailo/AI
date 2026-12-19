@@ -200,3 +200,4 @@ flowchart LR
 - [`reports/lr4/injections-a1-a4.jsonl`](../reports/lr4/injections-a1-a4.jsonl) — результати перевірки ін'єкцій `A1–A4`
 - [`reports/lr4/agent-comparison.jsonl`](../reports/lr4/agent-comparison.jsonl) та [`reports/lr4/agent-comparison.md`](../reports/lr4/agent-comparison.md) — парне порівняння `baseline` vs `agent` (`TRI-03`, `TRI-13`)
 - [`docs/traceability.csv`](traceability.csv) та [`docs/ai-log.md`](ai-log.md) — оновлена матриця простежуваності (`8/8 FR`) та журнал взаємодії з AI
+- [Зовнішня перевірка ЛР-04 (ChatGPT)](https://chatgpt.com/share/6b2678c7-5d18-83eb-a38c-8f79f3296191) — сесія перевірки реалізації, оцінювання та звітності ЛР-04

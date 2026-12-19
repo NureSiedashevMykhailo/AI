@@ -222,6 +222,8 @@ https://chatgpt.com/share/6b252252-5770-83eb-8371-7c27e8dc9155
               merge у main (7f7b506, tag: lab04-triage)
 Каталоги артефактів: app/, data/, tests/test_lr4_triage.py,
                      scripts/evaluate_triage.py, reports/lr4/, docs/
+Зовнішня перевірка (ChatGPT Review):
+https://chatgpt.com/share/6b2678c7-5d18-83eb-a38c-8f79f3296191
 ========================================================================
 
 1. Контракт і Skill (docs/requirements.md, docs/api-contract.md, slices.md)
