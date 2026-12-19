@@ -32,3 +32,10 @@
 - Читати: docs/api-contract.md — GET /issues (2.4), параметри status і priority
 - Критерії: docs/requirements.md — US-02 (AC-02-01, AC-02-02)
 - Сценарії: T04, T05, T06
+
+
+## E. Рекомендація FR-08
+- Маршрут: POST /issues/{id}/triage
+- Дозволені файли: data/category_cards.json, app/triage.py, app/schemas.py, app/routes.py, app/main.py, tests/test_lr4_triage.py, scripts/evaluate_triage.py
+- Читати: docs/api-contract.md — POST /issues/{id}/triage (2.10); docs/requirements.md — FR-08 (1.1), US-08 (3)
+- Критерії: docs/requirements.md — US-08 (AC-08-01, AC-08-02, AC-08-03, AC-08-04, AC-08-05)

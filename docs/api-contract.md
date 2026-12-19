@@ -411,3 +411,87 @@ GET /issues/1/comments HTTP/1.1
 ]
 ```
 
+---
+
+### 2.10. `POST /issues/{id}/triage` — Отримання AI-рекомендації для заявки (FR-08)
+
+* **HTTP Method та Path**: `POST /issues/{id}/triage`
+* **Path Parameters**:
+  * `id` (`integer`, обов'язковий, $> 0$) — Ідентифікатор існуючої заявки.
+* **Query Parameters**: Відсутні.
+* **Request Body Schema**: Не потрібне (запит виконується без тіла).
+* **Response Body Schema (`200 OK`, `application/json`)**:
+  | Поле | Тип | Правила та значення ([docs/requirements.md, FR-08 / US-08](requirements.md#us-08-консультативна-ai-класифікація-звернення-лр4)) |
+  | :--- | :--- | :--- |
+  | `issue_id` | `integer` | Ідентифікатор заявки, для якої сформовано рекомендацію. |
+  | `suggestion` | `object` | Структура рекомендації зі strict-валідацією та `extra = "forbid"`:<br>• `category` (`string`): строгий `enum` — `"frontend"`, `"backend"`, `"account"`, `"other"`.<br>• `priority` (`string`): строгий `enum` — `"low"`, `"medium"`, `"high"`.<br>• `summary` (`string`): коротке резюме українською мовою, довжина `1..160` символів після `strip`. |
+  | `source` | `string` | Джерело рекомендації: `"llm"` \| `"mock"` \| `"rule_based"`. |
+  | `fallback_used` | `boolean` | `true`, якщо виконано резервний перехід на `RuleBasedClassifier`; інакше `false`. |
+  | `error_code` | `string \| null` | Код помилки при `fallback`: `"timeout"` \| `"invalid_output"` \| `"unavailable"` \| `"disabled"` \| `null` (`null`, коли `fallback_used == false`). |
+  | `needs_review` | `boolean` | Завжди `true`. Операція є суто дорадчою та не змінює заявку чи її коментарі в БД. |
+  | `retrieved_card_ids` | `array[string]` | Список ідентифікаторів локальних карток категорій, тексти яких реально передано провайдеру (порожній список `[]`, якщо картки не передавалися). |
+  | `latency_ms` | `integer` | Тривалість обробки запиту triage в мілісекундах (`>= 0`). |
+* **Обмеження провайдера та резервний перехід (`fallback`)**:
+  * **Максимальний розмір сирої відповіді провайдера**: `4096` байтів у кодуванні UTF-8 (перевіряється до парсингу JSON; перевищення обробляється як `invalid_output` із переходом на `fallback`).
+  * **Таймаут реального LLM-адаптера**: `8` секунд (перевищення обробляється як `timeout` із переходом на `fallback`).
+  * **Режими та алгоритми**: підтримуються режими провайдера (`disabled`, `mock`, опційно `llm`) та алгоритми (`baseline`, `agent`). В агентному режимі дозволено щонайбільше `2` виклики провайдера та щонайбільше `1` читання локальної картки (`lookup_card -> finish` або одразу `finish`).
+  * При вимкненому провайдері або збої (`disabled`, `invalid_output`, `timeout`, `unavailable`) повертається `200 OK` із результатом локального `RuleBasedClassifier` (`source: "rule_based"`, `fallback_used: true`).
+* **Response Codes**:
+  * `200 OK` — Рекомендацію успішно сформовано (провайдером або через `fallback` на `RuleBasedClassifier`). Дані заявки та коментарів у БД залишаються без змін.
+  * `404 Not Found` — Заявки з вказаним `id` не існує в БД (`0` викликів провайдера).
+  * `422 Unprocessable Entity` — Параметр шляху `id` не є валідним додатним цілим числом.
+
+#### Приклад успішного запиту та відповіді (`200 OK` — основний провайдер)
+**Запит:**
+```http
+POST /issues/1/triage HTTP/1.1
+```
+**Відповідь (`200 OK`):**
+```json
+{
+  "issue_id": 1,
+  "suggestion": {
+    "category": "backend",
+    "priority": "high",
+    "summary": "Таймаут платіжного шлюзу під навантаженням; потрібна перевірка пулу з'єднань."
+  },
+  "source": "mock",
+  "fallback_used": false,
+  "error_code": null,
+  "needs_review": true,
+  "retrieved_card_ids": ["card-backend"],
+  "latency_ms": 14
+}
+```
+
+#### Приклад відповіді з резервним переходом (`200 OK` — `fallback`)
+**Відповідь (`200 OK`):**
+```json
+{
+  "issue_id": 1,
+  "suggestion": {
+    "category": "backend",
+    "priority": "high",
+    "summary": "Автоматична класифікація за правилами: проблема бекенду з високим пріоритетом."
+  },
+  "source": "rule_based",
+  "fallback_used": true,
+  "error_code": "timeout",
+  "needs_review": true,
+  "retrieved_card_ids": [],
+  "latency_ms": 8004
+}
+```
+
+#### Приклад відповіді для відсутньої заявки (`404 Not Found`)
+**Запит:**
+```http
+POST /issues/9999/triage HTTP/1.1
+```
+**Відповідь (`404 Not Found`):**
+```json
+{
+  "detail": "Issue not found"
+}
+```
+
