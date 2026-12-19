@@ -1,7 +1,7 @@
 """Pydantic schemas for Mini Issue Tracker."""
 
 from enum import Enum
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -11,6 +11,8 @@ from pydantic import (
     StrictInt,
     StringConstraints,
 )
+
+from app.triage import Suggestion, TriageErrorCode, TriageSource
 
 ALLOWED_USER_IDS = frozenset({1, 2})
 
@@ -118,3 +120,16 @@ class CommentRead(BaseModel):
     author_id: int
     text: str
     created_at: str
+
+
+class TriageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    issue_id: int
+    suggestion: Suggestion
+    source: TriageSource
+    fallback_used: bool
+    error_code: TriageErrorCode | None
+    needs_review: Literal[True]
+    retrieved_card_ids: list[str]
+    latency_ms: int = Field(ge=0)

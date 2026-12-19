@@ -14,9 +14,11 @@ from app.schemas import (
     IssueStatus,
     IssueStatusUpdate,
     IssueUpdate,
+    TriageResponse,
     UserRead,
 )
 from app.services import IssueConflictError, IssueNotFoundError
+from app.triage import run_triage
 
 router = APIRouter()
 
@@ -137,3 +139,41 @@ def list_comments_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
+
+
+@router.post(
+    "/issues/{id}/triage",
+    response_model=TriageResponse,
+    status_code=status.HTTP_200_OK,
+)
+def triage_issue_endpoint(
+    id: Annotated[int, FastAPIPath(gt=0)],
+    request: Request,
+) -> TriageResponse:
+    try:
+        issue = services.get_issue(_get_db_path(request), id)
+    except IssueNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+    result = run_triage(
+        issue.id,
+        issue.title,
+        issue.description,
+        config=request.app.state.triage_config,
+        provider=request.app.state.triage_provider,
+        cards=request.app.state.category_cards,
+        classifier=request.app.state.triage_classifier,
+    )
+    return TriageResponse(
+        issue_id=result.issue_id,
+        suggestion=result.suggestion,
+        source=result.source,
+        fallback_used=result.fallback_used,
+        error_code=result.error_code,
+        needs_review=result.needs_review,
+        retrieved_card_ids=result.retrieved_card_ids,
+        latency_ms=result.latency_ms,
+    )
