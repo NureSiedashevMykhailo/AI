@@ -521,3 +521,42 @@
   * `.\.venv\Scripts\python.exe -m pytest -q` → `145 passed, 1 warning`.
   * `.\.venv\Scripts\python.exe -m ruff check app tests --select E4,E7,E9,F,I` → `All checks passed!`.
 * **Пов'язаний артефакт / Статус**: `tests/test_lr3_extensions.py`, `docs/lab-03.md`, `README.md`, `readme.txt`, `docs/ai-log.md` — оновлено та перевірено (коміт не виконувався — рішення за оператором).
+
+---
+
+# Журнал взаємодії — ЛР-04 «AI-рекомендація (FR-08), оцінювання та обмежений агент»
+
+> **Розмежування ролей**: у записах нижче робота **AI-асистента під час розробки** (генерація документації, коду, тестів і скриптів в IDE під контролем студента) чітко відокремлена від поведінки **runtime-агента** (`run_agent` у `app/triage.py`, який під час виконання запиту `POST /issues/{id}/triage` обирає лише `finish` або `lookup_card -> finish` у межах ≤ 2 викликів провайдера).
+
+## Запис 24. Розширення Skill `tracker-slice` зрізом `E. Рекомендація FR-08` та перший тест `TRI-03` (ЛР-04)
+
+* **Дата**: 19.12.2026
+* **Учасник**: Siedashev Mykhailo
+* **Інструмент / Модель**: Google Antigravity IDE (Режим: Agentic Mode) — Gemini Neon (Medium)
+* **Активність Skill**: `tracker-slice` (**Зріз E — Рекомендація FR-08**) — **активовано** після додавання зрізу `E` у `.agents/skills/tracker-slice/references/slices.md`.
+* **Мета**: Зафіксувати зріз `E. Рекомендація FR-08` у довіднику Skill та реалізувати перший ізольований тест `test_triage_tri03_valid_mock_wrong_labels_keeps_db_unchanged` (`AC-08-01`, `AC-08-02`) без зміни `app/` і без відкриття `data/triage-test.jsonl`.
+* **Що запропонував AI-асистент розробки**:
+  * Додав зріз `E. Рекомендація FR-08` у `.agents/skills/tracker-slice/references/slices.md` із маршрутом `POST /issues/{id}/triage`, посиланнями на `docs/requirements.md` (`FR-08`, `US-08`, `AC-08-01..05`) та `docs/api-contract.md` (§2.10) і переліком дозволених файлів.
+  * Створив `tests/test_lr4_triage.py` із локальною фікстурою `configure_triage` (підміна `app.state.triage_config` і `app.state.triage_provider` із відновленням на teardown) та тестом `test_triage_tri03_valid_mock_wrong_labels_keeps_db_unchanged` для `TRI-03` із валідним за схемою, але змістовно хибним JSON (`account/high`), перевіркою `needs_review=True`, `latency_ms >= 0`, `len(mock.prompts) == 1` і повної незмінності заявки та її коментаря в БД.
+* **Рішення студента та рев'ю**:
+  * **Прийнято без правок**.
+  * *Примітка рев'ю*: перевірку `retrieved_card_ids` окремо покрито тестом добору карток (`test_baseline_prompt_contains_exact_retrieved_cards`), а `MockLLM` приймає список відповідей/винятків (`collections.deque`) згідно з фактичною сигнатурою в `app/triage.py`.
+* **Спосіб перевірки**:
+  * `python -m pytest tests/test_lr4_triage.py -q` → `1 passed` (`0.14s`), а після додавання решти сценаріїв ЛР-04 — `python -m pytest -q` → `183 passed` (`145` тестів `T1` + `38` тестів ЛР-04);
+  * `python -m ruff check app tests --select E4,E7,E9,F,I` → `All checks passed!`.
+* **Пов'язаний артефакт / Commit**: `.agents/skills/tracker-slice/references/slices.md`, `tests/test_lr4_triage.py` | Гілка `lr4-triage`, Commit: `bd72980`.
+
+---
+
+## Запис 25. Підсумок етапів розробки та офлайн-оцінювання ЛР-04 (гілка `lr4-triage`)
+
+* **Дата**: 19.12.2026
+* **Учасник**: Siedashev Mykhailo
+* **Інструмент / Модель**: Google Antigravity IDE (Режим: Agentic Mode) — Gemini Neon (Medium)
+* **Активність Skill**: `tracker-slice` (**Зріз E**) — використовувався для інтеграції маршруту та тестового покриття `FR-08`; етап оцінювання й звітності виконувався за прямими інструкціями.
+* **Етапи та зафіксовані коміти (AI-асистент розробки + перевірка студента)**:
+  1. **Етапи 1–2 (`7ad4636`, baseline до першого прогону на `triage-test.jsonl`)**: оновлено `docs/requirements.md` (`FR-08`, `AC-08-01..05`), `docs/api-contract.md` (§2.10), `slices.md`, створено `data/category_cards.json` (`C-ACCOUNT`, `C-BACKEND`, `C-FRONTEND`, `C-OTHER`) та базовий `app/triage.py` (`Suggestion`, `load_category_cards`, `select_cards`, `RuleBasedClassifier`), перевірено `4/4` на `data/triage-dev.jsonl` (`D01–D04`) без відкриття `data/triage-test.jsonl`.
+  2. **Етап 3 (`34e474f`, сервіс і runtime-агент)**: розширено `app/triage.py` (`TextProvider`, `MockLLM`, `OllamaProvider`, `TriageConfig`, `ReadCard`, `Finish`, `first_action`, `build_baseline_prompt`, `build_agent_first_prompt`, `run_agent`, `run_triage`, ліміт `4096` байтів UTF-8, таймаут `8.0` с), додано `TriageResponse` у `app/schemas.py`, ініціалізацію `app.state` у `app/main.py` та маршрут `POST /issues/{id}/triage` у `app/routes.py` (`145 passed`).
+  3. **Етап 4 (`bd72980`, тестовий комплект ЛР-04)**: створено `tests/test_lr4_triage.py` (`38` тестів: `baseline`, порушення схеми, > `4096` байтів ASCII/кирилиця, `timeout`/`unavailable`/`disabled`/`404`, `select_cards` `tie-break`, ін'єкції `A1–A4`, runtime-агент `TRI-03`/`TRI-13`, повторний `lookup_card`, path-traversal і збої обох кроків). Повний прогін `pytest -q` → `183 passed`.
+  4. **Етапи 5–6 (оцінювання та фінальна документація)**: створено `scripts/evaluate_triage.py` (з опційним `--with-llm`, обмеженим `30` викликами; виконано чесний офлайн-прогін на 20 заявках `TRI-01..TRI-20` без модифікації `RuleBasedClassifier` після першого прогону: `category=20/20`, `macro-F1=1.0`, `Hit@2=20/20`, `priority=13/20`, `both=13/20`), збережено артефакти в `reports/lr4/`, заповнено ручну оцінку 5 `summary`, оновлено `docs/traceability.csv`, `README.md` і створено звіт `docs/lab-04.md`.
+* **Пов'язаний артефакт / Статус**: `scripts/evaluate_triage.py`, `reports/lr4/*`, `docs/lab-04.md`, `docs/traceability.csv`, `docs/ai-log.md`, `README.md` (рішення щодо фінального коміту й тегу `lab04-triage` — за оператором).
