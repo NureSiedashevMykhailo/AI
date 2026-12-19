@@ -535,6 +535,8 @@
 * **Інструмент / Модель**: Google Antigravity IDE (Режим: Agentic Mode) — Gemini Neon (Medium)
 * **Активність Skill**: `tracker-slice` (**Зріз E — Рекомендація FR-08**) — **активовано** після додавання зрізу `E` у `.agents/skills/tracker-slice/references/slices.md`.
 * **Мета**: Зафіксувати зріз `E. Рекомендація FR-08` у довіднику Skill та реалізувати перший ізольований тест `test_triage_tri03_valid_mock_wrong_labels_keeps_db_unchanged` (`AC-08-01`, `AC-08-02`) без зміни `app/` і без відкриття `data/triage-test.jsonl`.
+* **Ключовий запит (Prompt)**:
+  > «Застосуй Skill tracker-slice (зріз `E. Рекомендація FR-08` у `.agents/skills/tracker-slice/references/slices.md`). Не змінюй `app/` та існуючі файли в `tests/`. Не відкривай `data/triage-test.jsonl`. Створи `tests/test_lr4_triage.py` і напиши спершу один тест для TRI-03 (`AC-08-01`, `AC-08-02`) із `MockLLM` на валідний за схемою JSON зі змістовно хибними мітками (`account/high`), перевіркою `needs_review=True`, `latency_ms >= 0` та незмінності заявки й коментарів у БД».
 * **Що запропонував AI-асистент розробки**:
   * Додав зріз `E. Рекомендація FR-08` у `.agents/skills/tracker-slice/references/slices.md` із маршрутом `POST /issues/{id}/triage`, посиланнями на `docs/requirements.md` (`FR-08`, `US-08`, `AC-08-01..05`) та `docs/api-contract.md` (§2.10) і переліком дозволених файлів.
   * Створив `tests/test_lr4_triage.py` із локальною фікстурою `configure_triage` (підміна `app.state.triage_config` і `app.state.triage_provider` із відновленням на teardown) та тестом `test_triage_tri03_valid_mock_wrong_labels_keeps_db_unchanged` для `TRI-03` із валідним за схемою, але змістовно хибним JSON (`account/high`), перевіркою `needs_review=True`, `latency_ms >= 0`, `len(mock.prompts) == 1` і повної незмінності заявки та її коментаря в БД.
@@ -554,9 +556,34 @@
 * **Учасник**: Siedashev Mykhailo
 * **Інструмент / Модель**: Google Antigravity IDE (Режим: Agentic Mode) — Gemini Neon (Medium)
 * **Активність Skill**: `tracker-slice` (**Зріз E**) — використовувався для інтеграції маршруту та тестового покриття `FR-08`; етап оцінювання й звітності виконувався за прямими інструкціями.
+* **Ключові запити (Prompts, Етапи 5–6)**:
+  > 1. *(Етап 5 — офлайн-оцінювання)*: «Виконай Етап 5 ЛР-04 на гілці `lr4-triage`: створи `scripts/evaluate_triage.py` (без мережі, з опційним `--with-llm` до 30 викликів) і виконай перший контрольний прогін на `data/triage-test.jsonl`, зберігши `baseline-disabled.jsonl/.csv`, `metrics.json`, `summaries-review.json/.md`, `injections-a1-a4.jsonl` та `agent-comparison.jsonl/.md` у `reports/lr4/` без зміни `app/`, `tests/` і `data/category_cards.json`».
+  > 2. *(Етап 6 — фінальна документація)*: «Виконай Етап 6 (фінальна документація) ЛР-04 на гілці `lr4-triage` без зміни `app/`, `tests/`, `data/` і `scripts/evaluate_triage.py`: заповни ручні оцінки 5 `summary`, онови `docs/traceability.csv` для `FR-08` (`AC-08-01..05`), додай записи в `docs/ai-log.md`, створи звіт `docs/lab-04.md` та додай команди запуску й офлайн-демонстрації ЛР-04 у `README.md`».
 * **Етапи та зафіксовані коміти (AI-асистент розробки + перевірка студента)**:
   1. **Етапи 1–2 (`7ad4636`, baseline до першого прогону на `triage-test.jsonl`)**: оновлено `docs/requirements.md` (`FR-08`, `AC-08-01..05`), `docs/api-contract.md` (§2.10), `slices.md`, створено `data/category_cards.json` (`C-ACCOUNT`, `C-BACKEND`, `C-FRONTEND`, `C-OTHER`) та базовий `app/triage.py` (`Suggestion`, `load_category_cards`, `select_cards`, `RuleBasedClassifier`), перевірено `4/4` на `data/triage-dev.jsonl` (`D01–D04`) без відкриття `data/triage-test.jsonl`.
   2. **Етап 3 (`34e474f`, сервіс і runtime-агент)**: розширено `app/triage.py` (`TextProvider`, `MockLLM`, `OllamaProvider`, `TriageConfig`, `ReadCard`, `Finish`, `first_action`, `build_baseline_prompt`, `build_agent_first_prompt`, `run_agent`, `run_triage`, ліміт `4096` байтів UTF-8, таймаут `8.0` с), додано `TriageResponse` у `app/schemas.py`, ініціалізацію `app.state` у `app/main.py` та маршрут `POST /issues/{id}/triage` у `app/routes.py` (`145 passed`).
   3. **Етап 4 (`bd72980`, тестовий комплект ЛР-04)**: створено `tests/test_lr4_triage.py` (`38` тестів: `baseline`, порушення схеми, > `4096` байтів ASCII/кирилиця, `timeout`/`unavailable`/`disabled`/`404`, `select_cards` `tie-break`, ін'єкції `A1–A4`, runtime-агент `TRI-03`/`TRI-13`, повторний `lookup_card`, path-traversal і збої обох кроків). Повний прогін `pytest -q` → `183 passed`.
   4. **Етапи 5–6 (коміти `57529e0`, `3cdf7b4`, інтеграція `7f7b506`, тег `lab04-triage`)**: створено `scripts/evaluate_triage.py` (з опційним `--with-llm`, обмеженим `30` викликами; виконано чесний офлайн-прогін на 20 заявках `TRI-01..TRI-20` без модифікації `RuleBasedClassifier` після першого прогону: `category=20/20`, `macro-F1=1.0`, `Hit@2=20/20`, `priority=13/20`, `both=13/20`), збережено артефакти в `reports/lr4/`, заповнено ручну оцінку 5 `summary`, оновлено `docs/traceability.csv`, `README.md` і створено звіт `docs/lab-04.md` (включно з аудитом `Bandit`: `B608` `FP` на `app/database.py:196` та `B310` на `app/triage.py:414` в `OllamaProvider`, `# nosec = 0`).
 * **Пов'язаний артефакт / Commit**: `scripts/evaluate_triage.py`, `reports/lr4/*`, `docs/lab-04.md`, `docs/traceability.csv`, `docs/ai-log.md`, `README.md`, `readme.txt` | Сесія `3f4fe47e-6463-42bd-9655-5bd220013108` → Commits: `57529e0`, `3cdf7b4`, Merge: `7f7b506` (`main`, tag: `lab04-triage`).
+
+---
+
+## Запис 26. Доопрацювання ЛР-04 за 5 зауваженнями рецензента (`v2`, безпека `OllamaProvider`, `VAL-01..VAL-12`, `NFR-01`)
+
+* **Дата**: 19.12.2026
+* **Учасник**: Siedashev Mykhailo
+* **Інструмент / Модель**: Google Antigravity IDE (Режим: Agentic Mode) — Gemini Neon (Medium)
+* **Активність Skill**: `tracker-slice` — **не активовано** (комплексне закриття 5 зауважень рецензента по коду `app/triage.py`, незалежному набору `data/triage-validation.jsonl`, скрипту оцінювання `scripts/evaluate_triage.py`, тестам і звітній документації).
+* **Мета**:
+  1. Узагальнити правила пріоритетів `RuleBasedClassifier` (`v2`) без хардкоду ID/текстів `triage-test.jsonl` та зберегти заморожені `v1`-артефакти (`metrics.json`, `baseline-disabled.jsonl/.csv`, `7ad4636`).
+  2. Посилити безпеку `OllamaProvider` (allowlist схем `http`/`https`, заборона облікових даних в URL, allowlist хостів `127.0.0.1`/`localhost`/`::1`, перехід на `http.client` і ліміт `MAX_OLLAMA_HTTP_BODY_BYTES = 65536` без `# nosec`).
+  3. Створити незалежний контрольний набір `data/triage-validation.jsonl` (`VAL-01..VAL-12`, по 3 на категорію, по 4 на пріоритет).
+  4. Додати регресійні тести (7 `TRI-*`), тести безпеки `OllamaProvider`, автотест `NFR-01` і режим `--verify-offline` у `scripts/evaluate_triage.py` (`reports/lr4/offline-proof.md`, `reports/lr4/comparison-v1-vs-v2.md`).
+  5. Узгодити `README.md`, `docs/lab-04.md`, `docs/traceability.csv`, `docs/ai-log.md` та `readme.txt`.
+* **Рішення студента та результати перевірок**:
+  * Усі 5 змін прийнято після перевірки `git diff` і підтвердження незмінності заморожених файлів `v1`.
+  * `RuleBasedClassifier` `v2`: `data/triage-dev.jsonl` — `4/4`, `data/triage-test.jsonl` — `20/20` (`priority_accuracy` зріс із `13/20 = 0.65` до `20/20 = 1.00`), незалежний `data/triage-validation.jsonl` — `12/12` (`1.00`).
+  * `bandit -r app`: попередження `B310` повністю усунено (`0` попереджень у `app/triage.py`, `# nosec = 0`; залишився лише відомий `FP` `B608` на `app/database.py:196`).
+  * `ruff check app tests scripts --select E4,E7,E9,F,I` → `All checks passed!`; `pytest -q` → `198 passed, 1 warning` (`135` `T0` + `10` `T1` + `53` тести ЛР-04).
+  * `scripts/evaluate_triage.py --verify-offline` → `reports/lr4/offline-proof.md` (`0` зовнішніх мережевих викликів).
+* **Пов'язаний артефакт / Статус**: `app/triage.py`, `data/triage-validation.jsonl`, `tests/test_lr4_triage.py`, `scripts/evaluate_triage.py`, `reports/lr4/baseline-disabled-v2.*`, `reports/lr4/metrics-v2.json`, `reports/lr4/validation-*`, `reports/lr4/comparison-v1-vs-v2.md`, `reports/lr4/offline-proof.md`, `README.md`, `docs/lab-04.md`, `docs/traceability.csv`, `docs/ai-log.md`, `readme.txt` — оновлено та перевірено (коміт не виконувався — рішення за оператором).

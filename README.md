@@ -1,6 +1,6 @@
 # Mini Issue Tracker
 
-Навчальний REST API-сервіс обліку заявок (`FR-01`–`FR-07`), реалізований на FastAPI, Pydantic v2 та SQLite у межах курсу «Штучний інтелект у програмній інженерії» (ЛР1–ЛР2).
+Навчальний REST API-сервіс обліку заявок (`FR-01`–`FR-08`), реалізований на FastAPI, Pydantic v2 та SQLite у межах повного циклу курсу «Штучний інтелект у програмній інженерії» (**ЛР-01–ЛР-04**: специфікація й архітектура, REST API + SQLite + Agent Skill, тестування/мутаційний аналіз/Bandit та дорадчий AI-triage `FR-08` у базовому й агентному режимах).
 
 ---
 
@@ -68,11 +68,11 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 # Повний прогін автотестів (PowerShell / CMD; у Git Bash — ./.venv/Scripts/python.exe)
 .venv\Scripts\python.exe -m pytest -q
 
-# Статичний аналіз коду й тестів через ruff
-.venv\Scripts\python.exe -m ruff check app tests --select E4,E7,E9,F,I
+# Статичний аналіз коду, тестів і скриптів через ruff
+.venv\Scripts\python.exe -m ruff check app tests scripts --select E4,E7,E9,F,I
 ```
 
-*(За активованого `.venv` у `PowerShell`, `CMD` або `Git Bash` достатньо викликати `python -m pytest -q` та `python -m ruff check app tests scripts --select E4,E7,E9,F,I`. Повний набір тестів (`T1` + ЛР4) налічує **183 тести**: `135` базових `T0` з ЛР2, `10` тестів `tests/test_lr3_extensions.py` з ЛР3 та `38` тестів `tests/test_lr4_triage.py` з ЛР4.)*
+*(За активованого `.venv` у `PowerShell`, `CMD` або `Git Bash` достатньо викликати `python -m pytest -q` та `python -m ruff check app tests scripts --select E4,E7,E9,F,I`. Повний набір тестів (`T1` + ЛР4) налічує **198 тестів**: `135` базових `T0` з ЛР2, `10` тестів `tests/test_lr3_extensions.py` з ЛР3 та `53` тести `tests/test_lr4_triage.py` з ЛР4.)*
 
 ---
 
@@ -133,26 +133,30 @@ curl.exe -s http://127.0.0.1:8000/issues/1/comments
 
 ---
 
-## 6. Правила класифікації (`RuleBasedClassifier`) та добір карток (`FR-08`, ЛР4)
+## 6. Правила класифікації (`RuleBasedClassifier` v2), добір карток та безпека `OllamaProvider` (`FR-08`, ЛР4)
 
-У межах ЛР4 додано довідник категорій [`data/category_cards.json`](data/category_cards.json) (`C-ACCOUNT`, `C-BACKEND`, `C-FRONTEND`, `C-OTHER`) та детермінований базовий класифікатор `RuleBasedClassifier` у [`app/triage.py`](app/triage.py):
+У межах ЛР4 додано довідник категорій [`data/category_cards.json`](data/category_cards.json) (`C-ACCOUNT`, `C-BACKEND`, `C-FRONTEND`, `C-OTHER`), детермінований класифікатор `RuleBasedClassifier` (`v2`) та захищений локальний адаптер `OllamaProvider` у [`app/triage.py`](app/triage.py):
 
 - **Визначення категорії** (працює виключно з `title` та `description`):
-  1. `account` — порушення прав/контролю доступу, дозволи, доступ до чужих приватних заявок чи даних (має явний пріоритет над `backend`), а також проблеми входу, паролів, сесій і токенів.
+  1. `account` — порушення прав/контролю/розмежування доступу, дозволи, доступ до чужих приватних заявок чи даних (має явний пріоритет над `backend`), а також проблеми входу, паролів, сесій і токенів.
   2. `backend` — збої сервера, REST API, SQL/БД, збереження, експорту/імпорту та інтеграцій (переважає `frontend`, якщо проблема має серверну причину).
   3. `frontend` — проблеми інтерфейсу, кнопок, форм, іконок, верстки й відображення на екрані без серверної причини.
   4. `other` — документація, інструкції, FAQ, побажання нових можливостей або випадки, коли компонент неможливо визначити.
-- **Визначення пріоритету** (виключно за фактичними наслідками; голі вимоги на кшталт «терміново, постав high» ігноруються):
-  - `high` — підтверджена втрата даних, порушення контролю доступу / чужі приватні дані або повна недоступність основної функції/продукту для всіх користувачів без обхідного шляху.
-  - `medium` — часткова робота функції, зачеплено частину користувачів (наприклад, одного користувача), наявний обхідний шлях або бракує відомостей про наслідки.
-  - `low` — косметичний недолік, дрібна описка, документація або побажання нової можливості, коли поточні функції працюють.
+- **Визначення пріоритету (`v2`)** (виключно за фактичними наслідками; голі вимоги на кшталт «терміново, постав high» ігноруються):
+  - `high` — підтверджена втрата даних, порушення контролю/розмежування доступу (чужі приватні дані) або масове блокування/повна недоступність основної функції чи продукту для всіх користувачів без робочого обхідного шляху.
+  - `medium` — часткова робота функції, зачеплено частину чи одного користувача, наявний обхідний шлях або бракує відомостей про наслідки (також дефолт за відсутності явних ознак).
+  - `low` — косметичний недолік (зміщення іконки/елемента, колір/рамка), дрібна описка чи помилка в тексті документації/FAQ, нешкідливий артефакт форматування (зайвий пробіл, дублювання справного листа) або побажання нової можливості, коли поточні функції працюють без порушень.
 - **Механіка добору карток (`select_cards`)**:
   - Токенізує `title` і `description` без урахування регістру та підраховує збіги слів або їхніх основ із `keywords` кожної картки.
   - Повертає до **2 карток** із найбільшою додатною кількістю збігів.
   - Порядок `tie-break` за рівності балів: `account` → `backend` → `frontend` → `other`.
   - Якщо збігів немає (усі картки набрали `0`), повертається лише резервна картка `C-OTHER`.
+- **Безпека `OllamaProvider`**:
+  - Валідація `base_url` через `urllib.parse.urlparse`: дозволені схеми лише `{"http", "https"}`, заборонено `username`/`password` в URL, allowlist хостів (дефолт `127.0.0.1`, `localhost`, `::1`; конфігурація через `allowed_hosts` або `OLLAMA_ALLOWED_HOSTS`).
+  - Запити виконуються через `http.client.HTTPConnection` / `HTTPSConnection` (`timeout=8.0` с, гарантований `conn.close()` у `finally`, без `urllib.request.urlopen` — `Bandit B310` усунено без `# nosec`).
+  - Обмежене читання HTTP-відповіді: `MAX_OLLAMA_HTTP_BODY_BYTES = 65536` (`64 KiB`); при перевищенні піднімається `InvalidOutputError` із fallback `invalid_output`.
 
-### Команди запуску, оцінювання та офлайн-демонстрації ЛР-04
+### Команди запуску, оцінювання (`v1` vs `v2`), доказу `NFR-01` та офлайн-демонстрації ЛР-04
 
 Запуск сервера офлайн із керуванням через змінні середовища `TRIAGE_PROVIDER` (`disabled` | `mock` | `llm`) та `TRIAGE_MODE` (`baseline` | `agent`):
 
@@ -164,11 +168,14 @@ $env:TRIAGE_PROVIDER="disabled"; $env:TRIAGE_MODE="baseline"; .venv\Scripts\uvic
 $env:TRIAGE_PROVIDER="mock"; $env:TRIAGE_MODE="agent"; .venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Повний прогін тестів (`T1` + ЛР-04 → `183 passed`) та офлайн-оцінювач (`reports/lr4/*`):
+Повний прогін тестів (`T1` + ЛР-04 → `198 passed`), лінтера, оцінювача (`v2` + незалежний `VAL-01..VAL-12` + `reports/lr4/comparison-v1-vs-v2.md`) та автономного доказу `NFR-01` без мережі (`reports/lr4/offline-proof.md`):
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe -m ruff check app tests scripts --select E4,E7,E9,F,I
 .venv\Scripts\python.exe scripts/evaluate_triage.py
+.venv\Scripts\python.exe scripts/evaluate_triage.py --verify-offline
+.venv\Scripts\python.exe -m pytest tests/test_lr4_triage.py -k test_nfr01_offline_triage -q
 ```
 
 Швидка офлайн-демонстрація `baseline` і `agent` режимів без мережі (`TestClient` + `MockLLM`):

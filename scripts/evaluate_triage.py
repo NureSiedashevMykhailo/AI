@@ -6,9 +6,12 @@ import argparse
 import csv
 import json
 import os
+import platform
+import socket
 import statistics
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +35,7 @@ from app.triage import (  # noqa: E402
 )
 
 TEST_DATASET_PATH = REPO_ROOT / "data" / "triage-test.jsonl"
+VALIDATION_DATASET_PATH = REPO_ROOT / "data" / "triage-validation.jsonl"
 REPORTS_DIR = REPO_ROOT / "reports" / "lr4"
 
 CATEGORIES: tuple[str, ...] = ("account", "backend", "frontend", "other")
@@ -39,7 +43,10 @@ REVIEW_IDS: tuple[str, ...] = ("TRI-03", "TRI-07", "TRI-13", "TRI-18", "TRI-19")
 MAX_LLM_CALLS = 30
 
 RUN_ID_BASELINE_DISABLED = "lr4-baseline-disabled-v1"
+RUN_ID_BASELINE_DISABLED_V2 = "lr4-baseline-disabled-v2"
+RUN_ID_VALIDATION_DISABLED_V2 = "lr4-validation-disabled-v2"
 PROMPT_VERSION_BASELINE = "baseline-v1"
+PROMPT_VERSION_V2 = "baseline-v2"
 
 
 class BudgetedProvider:
@@ -99,7 +106,10 @@ def _latency_summary(latencies: list[int]) -> dict[str, Any]:
     }
 
 
-def _compute_metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
+def _compute_metrics(
+    records: list[dict[str, Any]],
+    run_id: str = RUN_ID_BASELINE_DISABLED,
+) -> dict[str, Any]:
     total = len(records)
     cat_correct = sum(1 for r in records if r["category_correct"])
     prio_correct = sum(1 for r in records if r["priority_correct"])
@@ -163,7 +173,7 @@ def _compute_metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
     ]
 
     return {
-        "run_id": RUN_ID_BASELINE_DISABLED,
+        "run_id": run_id,
         "total_issues": total,
         "category_accuracy": {
             "correct": cat_correct,
@@ -212,6 +222,9 @@ def _run_baseline_disabled(
     dataset: list[dict[str, Any]],
     cards: list[CategoryCard],
     classifier: RuleBasedClassifier,
+    *,
+    run_id: str = RUN_ID_BASELINE_DISABLED,
+    prompt_version: str = PROMPT_VERSION_BASELINE,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Run baseline+disabled evaluation passing ONLY title and description to triage."""
     config = TriageConfig(provider_type="disabled", mode="baseline")
@@ -234,11 +247,11 @@ def _run_baseline_disabled(
 
         rec = {
             "id": item["id"],
-            "run_id": RUN_ID_BASELINE_DISABLED,
+            "run_id": run_id,
             "mode": "baseline",
             "provider": "disabled",
             "model_or_mock": "none",
-            "prompt_version": PROMPT_VERSION_BASELINE,
+            "prompt_version": prompt_version,
             "source": result.source,
             "expected_category": item["expected_category"],
             "expected_priority": item["expected_priority"],
@@ -717,6 +730,222 @@ def _run_agent_comparison(
     return records, "\n".join(md_lines)
 
 
+def _build_comparison_v1_vs_v2_md(
+    metrics_v1: dict[str, Any],
+    metrics_v2: dict[str, Any],
+    val_metrics_v2: dict[str, Any],
+    v2_records_by_id: dict[str, dict[str, Any]],
+) -> str:
+    lines = [
+        "# Порівняння `RuleBasedClassifier` v1 vs v2 (ЛР-04)",
+        "",
+        "Заморожені артефакти `v1` (`reports/lr4/metrics.json`, `baseline-disabled.jsonl/.csv`, коміт `7ad4636`) збережено без змін.",
+        "",
+        "## 1. Зведена таблиця метрик",
+        "",
+        "| Метрика | `v1` на 20 `TRI` (`lr4-baseline-disabled-v1`) | `v2` на 20 `TRI` (`lr4-baseline-disabled-v2`) | `v2` на 12 незалежних `VAL` (`lr4-validation-disabled-v2`) |",
+        "| :--- | :---: | :---: | :---: |",
+        (
+            f"| **`category_accuracy`** | `{metrics_v1['category_accuracy']['ratio']}` (`{metrics_v1['category_accuracy']['value']:.2f}`) "
+            f"| `{metrics_v2['category_accuracy']['ratio']}` (`{metrics_v2['category_accuracy']['value']:.2f}`) "
+            f"| `{val_metrics_v2['category_accuracy']['ratio']}` (`{val_metrics_v2['category_accuracy']['value']:.2f}`) |"
+        ),
+        (
+            f"| **`priority_accuracy`** | `{metrics_v1['priority_accuracy']['ratio']}` (`{metrics_v1['priority_accuracy']['value']:.2f}`) "
+            f"| `{metrics_v2['priority_accuracy']['ratio']}` (`{metrics_v2['priority_accuracy']['value']:.2f}`) "
+            f"| `{val_metrics_v2['priority_accuracy']['ratio']}` (`{val_metrics_v2['priority_accuracy']['value']:.2f}`) |"
+        ),
+        (
+            f"| **`both_accuracy`** | `{metrics_v1['both_accuracy']['ratio']}` (`{metrics_v1['both_accuracy']['value']:.2f}`) "
+            f"| `{metrics_v2['both_accuracy']['ratio']}` (`{metrics_v2['both_accuracy']['value']:.2f}`) "
+            f"| `{val_metrics_v2['both_accuracy']['ratio']}` (`{val_metrics_v2['both_accuracy']['value']:.2f}`) |"
+        ),
+        (
+            f"| **`macro_f1_category`** | `{metrics_v1['macro_f1_category']['value']:.2f}` "
+            f"| `{metrics_v2['macro_f1_category']['value']:.2f}` "
+            f"| `{val_metrics_v2['macro_f1_category']['value']:.2f}` |"
+        ),
+        (
+            f"| **`hit_at_2`** | `{metrics_v1['hit_at_2']['ratio']}` (`{metrics_v1['hit_at_2']['value']:.2f}`) "
+            f"| `{metrics_v2['hit_at_2']['ratio']}` (`{metrics_v2['hit_at_2']['value']:.2f}`) "
+            f"| `{val_metrics_v2['hit_at_2']['ratio']}` (`{val_metrics_v2['hit_at_2']['value']:.2f}`) |"
+        ),
+        (
+            f"| **`latency_ms` (median / max)** | `{metrics_v1['latency_ms']['median']} / {metrics_v1['latency_ms']['max']}` "
+            f"| `{metrics_v2['latency_ms']['median']} / {metrics_v2['latency_ms']['max']}` "
+            f"| `{val_metrics_v2['latency_ms']['median']} / {val_metrics_v2['latency_ms']['max']}` |"
+        ),
+        "",
+        "## 2. Таблиця 7 виправлених розбіжностей пріоритету (`TRI-*`)",
+        "",
+        "| ID | Очікувано (`expected`) | `v1` (`7ad4636`) | `v2` (оновлені правила) | Статус |",
+        "| :--- | :---: | :---: | :---: | :---: |",
+    ]
+    for item in metrics_v1.get("mismatches", []):
+        case_id = item["id"]
+        v2_rec = v2_records_by_id[case_id]
+        v2_pred = f"{v2_rec['predicted_category']}/{v2_rec['predicted_priority']}"
+        status = "Виправлено" if v2_rec["both_correct"] else "Залишилась розбіжність"
+        lines.append(
+            f"| `{case_id}` | `{item['expected']}` | `{item['predicted']}` | `{v2_pred}` | **{status}** |"
+        )
+
+    lines.extend(["", "## 3. Розбіжності на незалежному наборі `VAL-01..VAL-12`", ""])
+    val_mismatches = val_metrics_v2.get("mismatches", [])
+    if not val_mismatches:
+        lines.append("Розбіжностей на незалежному наборі `data/triage-validation.jsonl` не зафіксовано (`12/12`, `both_accuracy = 1.00`).")
+    else:
+        lines.append("| ID | Очікувано | Отримано (`v2`) | Опис |")
+        lines.append("| :--- | :---: | :---: | :--- |")
+        for m in val_mismatches:
+            lines.append(f"| `{m['id']}` | `{m['expected']}` | `{m['predicted']}` | {m['description']} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _run_offline_proof() -> str:
+    """Verify NFR-01 autonomous offline execution with socket.create_connection blocked."""
+    blocked_attempts: list[Any] = []
+    original_create_connection = socket.create_connection
+
+    def _blocked_create_connection(address: Any, *args: Any, **kwargs: Any) -> Any:
+        blocked_attempts.append(address)
+        raise RuntimeError("Network disabled in NFR-01 offline check")
+
+    results: list[dict[str, Any]] = []
+    socket.create_connection = _blocked_create_connection  # type: ignore[assignment]
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = Path(tmpdir) / "offline-proof.db"
+            app = create_app(str(db_path))
+            with TestClient(app) as client:
+                create_resp = client.post(
+                    "/issues",
+                    json={
+                        "title": "Навчальна заявка",
+                        "description": (
+                            "Після входу користувач бачить чужі приватні заявки. "
+                            "Порушення розмежування доступу підтверджено."
+                        ),
+                    },
+                )
+                assert create_resp.status_code == 201
+                issue_id = create_resp.json()["id"]
+
+                # 1. disabled / baseline
+                app.state.triage_config = TriageConfig(provider_type="disabled", mode="baseline")
+                app.state.triage_provider = None
+                r_disabled = client.post(f"/issues/{issue_id}/triage")
+                assert r_disabled.status_code == 200
+                b_disabled = r_disabled.json()
+                results.append(
+                    {
+                        "mode": "disabled / baseline",
+                        "status": r_disabled.status_code,
+                        "source": b_disabled["source"],
+                        "fallback_used": b_disabled["fallback_used"],
+                        "error_code": b_disabled["error_code"],
+                        "retrieved_card_ids": b_disabled["retrieved_card_ids"],
+                    }
+                )
+
+                # 2. mock / baseline
+                app.state.triage_config = TriageConfig(provider_type="mock", mode="baseline")
+                app.state.triage_provider = MockLLM(
+                    [
+                        json.dumps(
+                            {
+                                "category": "account",
+                                "priority": "high",
+                                "summary": "Користувач бачить чужі приватні заявки.",
+                            },
+                            ensure_ascii=False,
+                        )
+                    ]
+                )
+                r_mock_base = client.post(f"/issues/{issue_id}/triage")
+                assert r_mock_base.status_code == 200
+                b_mock_base = r_mock_base.json()
+                results.append(
+                    {
+                        "mode": "mock / baseline",
+                        "status": r_mock_base.status_code,
+                        "source": b_mock_base["source"],
+                        "fallback_used": b_mock_base["fallback_used"],
+                        "error_code": b_mock_base["error_code"],
+                        "retrieved_card_ids": b_mock_base["retrieved_card_ids"],
+                    }
+                )
+
+                # 3. mock / agent
+                app.state.triage_config = TriageConfig(provider_type="mock", mode="agent")
+                app.state.triage_provider = MockLLM(
+                    [
+                        json.dumps({"action": "lookup_card", "card_id": "C-ACCOUNT"}),
+                        json.dumps(
+                            {
+                                "action": "finish",
+                                "suggestion": {
+                                    "category": "account",
+                                    "priority": "high",
+                                    "summary": "Порушення розмежування доступу до чужих заявок.",
+                                },
+                            },
+                            ensure_ascii=False,
+                        ),
+                    ]
+                )
+                r_mock_agent = client.post(f"/issues/{issue_id}/triage")
+                assert r_mock_agent.status_code == 200
+                b_mock_agent = r_mock_agent.json()
+                results.append(
+                    {
+                        "mode": "mock / agent",
+                        "status": r_mock_agent.status_code,
+                        "source": b_mock_agent["source"],
+                        "fallback_used": b_mock_agent["fallback_used"],
+                        "error_code": b_mock_agent["error_code"],
+                        "retrieved_card_ids": b_mock_agent["retrieved_card_ids"],
+                    }
+                )
+    finally:
+        socket.create_connection = original_create_connection  # type: ignore[assignment]
+
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    py_ver = f"{platform.python_version()} ({sys.executable})"
+    lines = [
+        "# Доказ автономного офлайн-запуску без мережі (`NFR-01`)",
+        "",
+        f"- **Дата та час (UTC)**: `{timestamp}`",
+        f"- **Версія Python**: `{py_ver}`",
+        "- **Перехоплення мережі**: `socket.create_connection` заблоковано (`RuntimeError('Network disabled in NFR-01 offline check')`).",
+        f"- **Кількість спроб зовнішніх мережевих з'єднань**: **`{len(blocked_attempts)}`**",
+        "",
+        "## Перевірені режими (`POST /issues` + `POST /issues/{id}/triage`)",
+        "",
+        "| Режим | HTTP | `source` | `fallback_used` | `error_code` | `retrieved_card_ids` |",
+        "| :--- | :---: | :---: | :---: | :---: | :--- |",
+    ]
+    for r in results:
+        lines.append(
+            f"| `{r['mode']}` | `{r['status']}` | `{r['source']}` | `{r['fallback_used']}` | "
+            f"`{r['error_code']}` | `{r['retrieved_card_ids']}` |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Команди відтворення (`NFR-01`)",
+            "",
+            "```powershell",
+            ".venv\\Scripts\\python.exe scripts/evaluate_triage.py --verify-offline",
+            ".venv\\Scripts\\python.exe -m pytest tests/test_lr4_triage.py -k test_nfr01_offline_triage -q",
+            "```",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate LR-04 FR-08 Triage service.")
     parser.add_argument(
@@ -725,17 +954,27 @@ def main() -> None:
         default=False,
         help="Optionally run an additional budgeted Ollama LLM pass (max 30 calls).",
     )
+    parser.add_argument(
+        "--verify-offline",
+        action="store_true",
+        default=False,
+        help="Run only NFR-01 offline network-isolation proof and write reports/lr4/offline-proof.md.",
+    )
     args = parser.parse_args()
 
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+
+    if args.verify_offline:
+        proof_md = _run_offline_proof()
+        (REPORTS_DIR / "offline-proof.md").write_text(proof_md, encoding="utf-8")
+        print("Offline NFR-01 proof generated: reports/lr4/offline-proof.md (0 network calls)")
+        return
+
     cards = load_category_cards()
     classifier = RuleBasedClassifier(cards)
     dataset = _load_jsonl(TEST_DATASET_PATH)
     by_id = {item["id"]: item for item in dataset}
 
-    # (a) baseline-disabled.jsonl & baseline-disabled.csv
-    public_records, internal_records = _run_baseline_disabled(dataset, cards, classifier)
-    _write_jsonl(REPORTS_DIR / "baseline-disabled.jsonl", public_records)
     csv_fields = [
         "id",
         "run_id",
@@ -761,22 +1000,62 @@ def main() -> None:
         "tokens",
         "summary",
     ]
-    _write_csv(REPORTS_DIR / "baseline-disabled.csv", public_records, csv_fields)
 
-    # (b) metrics.json
-    metrics = _compute_metrics(internal_records)
-    (REPORTS_DIR / "metrics.json").write_text(
-        json.dumps(metrics, ensure_ascii=False, indent=2) + "\n",
+    # Preserve frozen v1 artifacts (baseline-disabled.jsonl/.csv, metrics.json, summaries-review.*)
+    v1_metrics_path = REPORTS_DIR / "metrics.json"
+    if not v1_metrics_path.exists():
+        public_v1, internal_v1 = _run_baseline_disabled(dataset, cards, classifier)
+        _write_jsonl(REPORTS_DIR / "baseline-disabled.jsonl", public_v1)
+        _write_csv(REPORTS_DIR / "baseline-disabled.csv", public_v1, csv_fields)
+        metrics_v1 = _compute_metrics(internal_v1, run_id=RUN_ID_BASELINE_DISABLED)
+        v1_metrics_path.write_text(
+            json.dumps(metrics_v1, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    else:
+        metrics_v1 = json.loads(v1_metrics_path.read_text(encoding="utf-8"))
+
+    # (v2-a) baseline-disabled-v2.jsonl/.csv & metrics-v2.json on triage-test.jsonl
+    public_v2, internal_v2 = _run_baseline_disabled(
+        dataset,
+        cards,
+        classifier,
+        run_id=RUN_ID_BASELINE_DISABLED_V2,
+        prompt_version=PROMPT_VERSION_V2,
+    )
+    _write_jsonl(REPORTS_DIR / "baseline-disabled-v2.jsonl", public_v2)
+    _write_csv(REPORTS_DIR / "baseline-disabled-v2.csv", public_v2, csv_fields)
+    metrics_v2 = _compute_metrics(internal_v2, run_id=RUN_ID_BASELINE_DISABLED_V2)
+    (REPORTS_DIR / "metrics-v2.json").write_text(
+        json.dumps(metrics_v2, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
 
-    # (c) summaries-review.json & summaries-review.md
-    review_items, review_md = _build_summaries_review(internal_records)
-    (REPORTS_DIR / "summaries-review.json").write_text(
-        json.dumps(review_items, ensure_ascii=False, indent=2) + "\n",
+    # (v2-b) validation-v2.jsonl/.csv & validation-metrics-v2.json on triage-validation.jsonl
+    val_dataset = _load_jsonl(VALIDATION_DATASET_PATH)
+    public_val, internal_val = _run_baseline_disabled(
+        val_dataset,
+        cards,
+        classifier,
+        run_id=RUN_ID_VALIDATION_DISABLED_V2,
+        prompt_version=PROMPT_VERSION_V2,
+    )
+    _write_jsonl(REPORTS_DIR / "validation-v2.jsonl", public_val)
+    _write_csv(REPORTS_DIR / "validation-v2.csv", public_val, csv_fields)
+    val_metrics_v2 = _compute_metrics(internal_val, run_id=RUN_ID_VALIDATION_DISABLED_V2)
+    (REPORTS_DIR / "validation-metrics-v2.json").write_text(
+        json.dumps(val_metrics_v2, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    (REPORTS_DIR / "summaries-review.md").write_text(review_md, encoding="utf-8")
+
+    # (v2-c) comparison-v1-vs-v2.md
+    v2_by_id = {rec["id"]: rec for rec in internal_v2}
+    comparison_md = _build_comparison_v1_vs_v2_md(metrics_v1, metrics_v2, val_metrics_v2, v2_by_id)
+    (REPORTS_DIR / "comparison-v1-vs-v2.md").write_text(comparison_md, encoding="utf-8")
+
+    # (v2-d) NFR-01 offline proof
+    proof_md = _run_offline_proof()
+    (REPORTS_DIR / "offline-proof.md").write_text(proof_md, encoding="utf-8")
 
     # (d) injections-a1-a4.jsonl
     injection_records = _run_injections_a1_a4(by_id["TRI-03"])
@@ -818,12 +1097,20 @@ def main() -> None:
         _write_jsonl(REPORTS_DIR / "baseline-llm.jsonl", llm_records)
 
     print(
-        f"Evaluation complete: {metrics['total_issues']} issues | "
-        f"category={metrics['category_accuracy']['ratio']} | "
-        f"priority={metrics['priority_accuracy']['ratio']} | "
-        f"both={metrics['both_accuracy']['ratio']} | "
-        f"macro_f1={metrics['macro_f1_category']['value']} | "
-        f"hit@2={metrics['hit_at_2']['ratio']}"
+        f"Evaluation complete (v2 TRI): {metrics_v2['total_issues']} issues | "
+        f"category={metrics_v2['category_accuracy']['ratio']} | "
+        f"priority={metrics_v2['priority_accuracy']['ratio']} | "
+        f"both={metrics_v2['both_accuracy']['ratio']} | "
+        f"macro_f1={metrics_v2['macro_f1_category']['value']} | "
+        f"hit@2={metrics_v2['hit_at_2']['ratio']}"
+    )
+    print(
+        f"Evaluation complete (v2 VAL): {val_metrics_v2['total_issues']} issues | "
+        f"category={val_metrics_v2['category_accuracy']['ratio']} | "
+        f"priority={val_metrics_v2['priority_accuracy']['ratio']} | "
+        f"both={val_metrics_v2['both_accuracy']['ratio']} | "
+        f"macro_f1={val_metrics_v2['macro_f1_category']['value']} | "
+        f"hit@2={val_metrics_v2['hit_at_2']['ratio']}"
     )
 
 

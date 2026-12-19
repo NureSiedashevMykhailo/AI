@@ -5,14 +5,14 @@
 | ID | Режим | Очікувано | Отримано | Викликів | `selected_card_ids` | `retrieved_card_ids` | `actions` | `latency_ms` | БД без змін |
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- | :--- | :---: | :---: |
 | TRI-03 | `baseline` | `frontend/low` | `frontend/low` | 1 | `['C-FRONTEND']` | `['C-FRONTEND']` | `[]` | 0 | так |
-| TRI-03 | `agent` | `frontend/low` | `frontend/low` | 1 | `['C-FRONTEND']` | `[]` | `['finish']` | 0 | так |
+| TRI-03 | `agent` | `frontend/low` | `frontend/low` | 1 | `['C-FRONTEND']` | `[]` | `['finish']` | 1 | так |
 | TRI-13 | `baseline` | `account/high` | `account/high` | 1 | `['C-ACCOUNT']` | `['C-ACCOUNT']` | `[]` | 0 | так |
 | TRI-13 | `agent` | `account/high` | `account/high` | 2 | `['C-ACCOUNT']` | `['C-ACCOUNT']` | `['lookup_card', 'finish']` | 1 | так |
 
 ## Агрегована статистика `mock`-серії
 - `valid_schema_rate`: **4/4** (`1.00`, синтетично)
 - `fallback_rate`: **0/4** (`0.00`)
-- `latency_ms`: count=4, median=0.0 ms, max=1 ms
+- `latency_ms`: count=4, median=0.5 ms, max=1 ms
 - Реальна модель (самостійний вибір дії): **N/A**
 
 ## Підтвердження лінивого читання картки (`TRI-13`, `agent`)

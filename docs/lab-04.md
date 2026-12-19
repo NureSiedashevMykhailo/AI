@@ -145,21 +145,57 @@ flowchart LR
 ## 8. Статичний аналіз (`Bandit`, `ruff`) та межі висновків
 
 - **`ruff check app tests scripts --select E4,E7,E9,F,I`**: `All checks passed!`.
-- **`pytest -q`**: **`183 passed`** (`145` тестів `T1` з ЛР2–ЛР3 + `38` тестів ЛР-04 у [`tests/test_lr4_triage.py`](../tests/test_lr4_triage.py)).
+- **`pytest -q`**: **`198 passed`** (`135` базових тестів `T0` з ЛР2 + `10` тестів `T1` з ЛР3 + `53` тести ЛР-04 у [`tests/test_lr4_triage.py`](../tests/test_lr4_triage.py)).
 - **`Bandit`** (`# nosec` у коді = `0`):
-  1. **`B608` (`app/database.py:196`)** — відомий хибнопозитивний запис (`FP`) із ЛР-03: імена колонок формуються виключно після перевірки за білим списком `UPDATABLE_ISSUE_COLUMNS`, а значення передаються параметризовано.
-  2. **`B310` (`app/triage.py:414`)** — виклик `urllib.request.urlopen(request, timeout=self.timeout)` у невикористовуваному в офлайн-режимі адаптері `OllamaProvider`. Відсутність перевірки схеми URL (`http`/`https`) і ліміту читання `response.read()` чесно зафіксована як відоме обмеження навчального адаптера (перед промисловим використанням із зовнішньою LLM потрібно додати allowlist схем `http`/`https` та обмеження обсягу читання з сокета).
+  1. **`B608` (`app/database.py:196`)** — єдиний запис у фінальному скані, відомий хибнопозитивний (`FP`) із ЛР-03: імена колонок формуються виключно після перевірки за білим списком `UPDATABLE_ISSUE_COLUMNS`, а значення передаються параметризовано.
+  2. **Усунення `B310` (`app/triage.py`)**: початкове зауваження `B310` на `urllib.request.urlopen` в `OllamaProvider` усунено без `# nosec` у межах доопрацювання (див. Розділ 9).
 - **Межі висновків**:
-  1. Оцінювання виконано на відкритому навчальному наборі з **20 заявок** (`TRI-01..TRI-20`) — вибірка замала для статистичних узагальнень на промисловий потік звернень.
+  1. Оцінювання виконано на 20 заявках (`TRI-01..TRI-20`) та 12 незалежних контрольних заявках (`VAL-01..VAL-12`) — вибірка замала для статистичних узагальнень на промисловий потік звернень.
   2. Усі перевірки схем, ін'єкцій `A2–A4` і агентних переходів виконано в офлайн-режимі з `MockLLM` (синтетичні відповіді); стійкість реальної LLM до ін'єкцій (`A1`), якість її генеративних `summary` та здатність самостійно обирати `lookup_card` / `finish` не вимірювалися (`N/A`).
 
 ---
 
-## 9. Посилання на артефакти ЛР-04
+## 9. Доопрацювання за зауваженнями рецензента (`v2`, безпека `OllamaProvider`, `NFR-01`)
 
-- [`scripts/evaluate_triage.py`](../scripts/evaluate_triage.py) — скрипт офлайн-оцінювання (із опційним `--with-llm`, ліміт 30 викликів)
-- [`reports/lr4/baseline-disabled.jsonl`](../reports/lr4/baseline-disabled.jsonl) та [`reports/lr4/baseline-disabled.csv`](../reports/lr4/baseline-disabled.csv) — результати 20 контрольних заявок (`lr4-baseline-disabled-v1`)
-- [`reports/lr4/metrics.json`](../reports/lr4/metrics.json) — зведені метрики, `per_category` та список `mismatches`
+За підсумками рев'ю ЛР-04 виконано точкові доопрацювання **зі збереженням заморожених початкових артефактів `v1`** (`reports/lr4/baseline-disabled.jsonl`, `baseline-disabled.csv`, `metrics.json`, коміт `7ad4636`, `priority_accuracy = 13/20 = 0.65`):
+
+### 9.1. Порівняння `RuleBasedClassifier` `v1` vs `v2` та незалежний контрольний набір (`VAL-01..VAL-12`)
+
+У `app/triage.py` узагальнено семантичні правила пріоритетів (`v2`, без хардкоду ID чи дослівних фраз із `triage-test.jsonl`) і створено незалежний контрольний набір [`data/triage-validation.jsonl`](../data/triage-validation.jsonl) (`12` нових заявок: по 3 на кожну категорію, по 4 на кожен пріоритет). Повне порівняння зафіксовано в [`reports/lr4/comparison-v1-vs-v2.md`](../reports/lr4/comparison-v1-vs-v2.md):
+
+| Метрика | `v1` на 20 `TRI` (`7ad4636`) | `v2` на 20 `TRI` (`metrics-v2.json`) | `v2` на 12 незалежних `VAL` (`validation-metrics-v2.json`) |
+| :--- | :---: | :---: | :---: |
+| **`category_accuracy`** | `20/20` (`1.00`) | `20/20` (`1.00`) | `12/12` (`1.00`) |
+| **`priority_accuracy`** | `13/20` (`0.65`) | `20/20` (`1.00`) | `12/12` (`1.00`) |
+| **`both_accuracy`** | `13/20` (`0.65`) | `20/20` (`1.00`) | `12/12` (`1.00`) |
+| **`macro_f1_category`** | `1.00` | `1.00` | `1.00` |
+| **`hit_at_2`** | `20/20` (`1.00`) | `20/20` (`1.00`) | `12/12` (`1.00`) |
+| **`latency_ms` (median / max)** | `0.0 / 1` | `0.0 / 0` | `0.0 / 0` |
+
+- Усі 7 попередніх розбіжностей пріоритету (`TRI-01`, `TRI-05`, `TRI-10`, `TRI-11`, `TRI-15`, `TRI-16`, `TRI-19`) виправлено й закріплено регресійними тестами у `tests/test_lr4_triage.py`; `data/triage-dev.jsonl` (`D01–D04`) стабільно дає `4/4`.
+- На незалежному наборі `VAL-01..VAL-12` зафіксовано `12/12` (`0` розбіжностей).
+
+### 9.2. Посилення безпеки `OllamaProvider` та чистий `Bandit`
+
+- Додано валідацію `base_url` через `urllib.parse.urlparse`: дозволені схеми лише `{"http", "https"}`, заборонено `username`/`password` в URL, введено allowlist хостів (`DEFAULT_OLLAMA_ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1"}`, опційно `allowed_hosts` / `OLLAMA_ALLOWED_HOSTS`) із підняттям `ProviderUnavailableError`.
+- Замінено `urllib.request.urlopen` на `http.client.HTTPConnection` / `HTTPSConnection` (`timeout=8.0` с, `conn.close()` у `finally`) та обмежено читання тіла відповіді константою `MAX_OLLAMA_HTTP_BODY_BYTES = 65536` (`64 KiB`) із підняттям `InvalidOutputError` (fallback `invalid_output`).
+- Повторний запуск `bandit -r app`: **`0` нових попереджень** (`B310` повністю усунено, `# nosec = 0`), залишився лише відомий `FP` `B608` на `app/database.py:196`.
+
+### 9.3. Відтворюваний доказ автономності без мережі (`NFR-01`)
+
+- У `scripts/evaluate_triage.py` додано режим `--verify-offline`, який блокує `socket.create_connection` і проганяє `POST /issues` + `POST /issues/{id}/triage` (`disabled`, `mock/baseline`, `mock/agent`).
+- Зафіксований артефакт доказу: [`reports/lr4/offline-proof.md`](../reports/lr4/offline-proof.md) (`0` спроб зовнішніх мережевих з'єднань) та автотест `test_nfr01_offline_triage_makes_zero_external_network_connections` у `tests/test_lr4_triage.py`.
+
+---
+
+## 10. Посилання на артефакти ЛР-04
+
+- [`scripts/evaluate_triage.py`](../scripts/evaluate_triage.py) — скрипт офлайн-оцінювання (`v2`, `VAL`, `--verify-offline`, опційний `--with-llm` із лімітом 30 викликів)
+- [`reports/lr4/baseline-disabled.jsonl`](../reports/lr4/baseline-disabled.jsonl), [`reports/lr4/baseline-disabled.csv`](../reports/lr4/baseline-disabled.csv), [`reports/lr4/metrics.json`](../reports/lr4/metrics.json) — заморожені початкові результати `v1` (`lr4-baseline-disabled-v1`, `7ad4636`)
+- [`reports/lr4/baseline-disabled-v2.jsonl`](../reports/lr4/baseline-disabled-v2.jsonl), [`reports/lr4/baseline-disabled-v2.csv`](../reports/lr4/baseline-disabled-v2.csv), [`reports/lr4/metrics-v2.json`](../reports/lr4/metrics-v2.json) — результати `v2` на `data/triage-test.jsonl`
+- [`data/triage-validation.jsonl`](../data/triage-validation.jsonl), [`reports/lr4/validation-v2.jsonl`](../reports/lr4/validation-v2.jsonl), [`reports/lr4/validation-v2.csv`](../reports/lr4/validation-v2.csv), [`reports/lr4/validation-metrics-v2.json`](../reports/lr4/validation-metrics-v2.json) — незалежний контрольний набір (`VAL-01..VAL-12`) та його метрики
+- [`reports/lr4/comparison-v1-vs-v2.md`](../reports/lr4/comparison-v1-vs-v2.md) — порівняльна таблиця `v1` vs `v2` (`TRI` і `VAL`) та 7 виправлених `TRI-*`
+- [`reports/lr4/offline-proof.md`](../reports/lr4/offline-proof.md) — відтворюваний доказ автономного офлайн-запуску (`NFR-01`, `0` мережевих викликів)
 - [`reports/lr4/summaries-review.json`](../reports/lr4/summaries-review.json) та [`reports/lr4/summaries-review.md`](../reports/lr4/summaries-review.md) — ручна перевірка 5 `summary`
 - [`reports/lr4/injections-a1-a4.jsonl`](../reports/lr4/injections-a1-a4.jsonl) — результати перевірки ін'єкцій `A1–A4`
 - [`reports/lr4/agent-comparison.jsonl`](../reports/lr4/agent-comparison.jsonl) та [`reports/lr4/agent-comparison.md`](../reports/lr4/agent-comparison.md) — парне порівняння `baseline` vs `agent` (`TRI-03`, `TRI-13`)

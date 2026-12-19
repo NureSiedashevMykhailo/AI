@@ -1,12 +1,12 @@
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
 import socket
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -25,7 +25,9 @@ TriageErrorCode = Literal["timeout", "invalid_output", "unavailable", "disabled"
 
 DEFAULT_CARDS_PATH = Path(__file__).resolve().parent.parent / "data" / "category_cards.json"
 MAX_RAW_RESPONSE_BYTES = 4096
+MAX_OLLAMA_HTTP_BODY_BYTES = 65536
 LLM_TIMEOUT_SECONDS = 8.0
+DEFAULT_OLLAMA_ALLOWED_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 
 PRIORITY_RULES: dict[Priority, str] = {
     "high": (
@@ -55,8 +57,8 @@ _WHITESPACE_RE = re.compile(r"\s+")
 # Strong access-control / private-data violation patterns:
 # always classify as `account` (overriding `backend`) and `high` priority.
 _ACCESS_VIOLATION_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"порушен[а-яіїєґ]*\s+(прав|контрол)[а-яіїєґ]*\s+доступ"),
-    re.compile(r"контрол[а-яіїєґ]*\s+доступ"),
+    re.compile(r"порушен[а-яіїєґ]*\s+(прав|контрол|розмежуван)[а-яіїєґ]*\s+доступ"),
+    re.compile(r"(контрол|розмежуван)[а-яіїєґ]*\s+доступ"),
     re.compile(r"прав[а-яіїєґ]*\s+доступ"),
     re.compile(r"чуж[а-яіїєґ]*\s+(приватн[а-яіїєґ]*\s+)?(заявк|дан|акаунт|аккаунт|профіл|коментар)"),
     re.compile(r"приватн[а-яіїєґ]*\s+(заявк|дан)"),
@@ -90,15 +92,23 @@ _COSMETIC_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"піксел"),
     re.compile(r"косметич"),
     re.compile(r"описк|одрук|орфограф|\btypo\b"),
-    re.compile(r"відступ|вирівнюв|шрифт|колір|кольор"),
-    re.compile(r"іконк[а-яіїєґ]*\s+зміщ|зміщу[єються]*\s+на\s+\w+\s+піксел"),
+    re.compile(r"відступ|вирівнюв|шрифт|колір|кольор|рамк"),
+    re.compile(r"(іконк|кнопк|підпис|елемент)[а-яіїєґ]*[\s\w]{0,25}зміщ"),
+    re.compile(r"зміщу[єються]*\s+на\s+\w+\s+піксел"),
     re.compile(r"візуальн[а-яіїєґ]*\s+(недолік|дефект|дрібниц)"),
+)
+
+# Harmless formatting / non-blocking artifact patterns -> `low` when work is not disrupted.
+_HARMLESS_ARTIFACT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"зайв[а-яіїєґ]*\s+(крайн[а-яіїєґ]*\s+)?пробіл"),
+    re.compile(r"(надходит|приходит)[а-яіїєґ]*\s+двічі|дублю[єються]*"),
+    re.compile(r"помилк[а-яіїєґ]*\s+в\s+(назві|тексті|заголовку|підписі|описі)"),
 )
 
 # Documentation / wishlist / non-defect signals.
 _DOCS_OR_WISH_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"документац|інструкц|довідк|посібник|гайд|\bfaq\b|\bdocs\b|\breadme\b|\bmanual\b|\bguide\b"),
-    re.compile(r"побажан|пропозиц|нов[аоу]\s+можлив|просимо\s+додати|хотілося\s+б\s+додати|feature\s+request"),
+    re.compile(r"побажан|пропозиц|нов[аоу]\s+можлив|просимо\s+додати|хотілося\s+б|feature\s+request"),
 )
 
 # Confirmed data loss / corruption patterns -> `high`.
@@ -114,17 +124,21 @@ _DATA_LOSS_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 # Severe outage / blocking failure signals.
 _OUTAGE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"зупинил|недоступн|повністю\s+не\s+працює|не\s+працює|падає|блокує|неможливо|не\s+вдається|відмовляє|збій|помилк|500|502|503|504"),
+    re.compile(
+        r"зупинил|недоступн|повн[ауої]\s+недоступн|повністю\s+не\s+працює|не\s+працює|"
+        r"падає|блокує|заблокован|неможливо|не\s+вдається|втратил[аи]\s+можлив|"
+        r"відмовляє|збій|помилк|500|502|503|504"
+    ),
     re.compile(r"\b(outage|down|crash|unavailable|blocked|stopped)\b"),
 )
 
 # Global scope (affects all users / whole product).
 _ALL_USERS_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"для\s+(всіх|усіх)"),
-    re.compile(r"(всі|усі)\s+користувач"),
+    re.compile(r"(для|у|в)\s+(всіх|усіх)(\s+користувач)?"),
+    re.compile(r"(всі|усі|всім|усім)\s+користувач"),
     re.compile(r"(весь|увесь)\s+(сервіс|продукт|сайт|застосунок)"),
     re.compile(r"(вся|уся)\s+система"),
-    re.compile(r"повністю\s+недоступн"),
+    re.compile(r"повн[ауої]\s+недоступн|повністю\s+недоступн"),
     re.compile(r"\b(all\s+users|everyone|entire\s+service|system-wide)\b"),
 )
 
@@ -132,6 +146,8 @@ _ALL_USERS_PATTERNS: tuple[re.Pattern[str], ...] = (
 _NO_WORKAROUND_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"обхідн[а-яіїєґ]*\s+шлях[а-яіїєґ]*\s+(нема|відсутн)"),
     re.compile(r"без\s+обхідн[а-яіїєґ]*\s+шлях"),
+    re.compile(r"альтернатив[иа]?\s+(нема|відсутн)"),
+    re.compile(r"не\s+допомагає"),
     re.compile(r"\bno\s+workaround\b"),
 )
 
@@ -140,20 +156,35 @@ _WORKAROUND_EXISTS_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"відновлює\s+доступ"),
     re.compile(r"є\s+обхідн[а-яіїєґ]*\s+шлях"),
     re.compile(r"обхідн[а-яіїєґ]*\s+шлях\s+(є|існує|працює|допомагає)"),
-    re.compile(r"можна\s+обійти|тимчасов[еи]\s+рішення|допомагає\s+(перезавантаж|оновлен|скидан)"),
+    re.compile(r"можна\s+(обійти|переглянути|вибрати|виконати)"),
+    re.compile(r"але\s+[^.;]{1,50}\s+працює"),
+    re.compile(r"частинами\s+працює|вручну|повторн[ийого]+\s+запит|решта\s+команди"),
+    re.compile(r"тимчасов[еи]\s+рішення|допомагає\s+(перезавантаж|оновлен|скидан)"),
     re.compile(r"\bworkaround\s+(exists|available|works)\b"),
 )
 
 _PARTIAL_SCOPE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"один\s+користувач|одного\s+користувач|частин[аиу]\s+користувач|окрем[іих]\s+користувач|лише\s+в\s+одному"),
+    re.compile(
+        r"один\s+(користувач|учасник)|одного\s+(користувач|учасник)|"
+        r"частин[аиу]\s+користувач|окрем[іих]\s+користувач|лише\s+в\s+одному|решта\s+команди"
+    ),
     re.compile(r"\b(single\s+user|one\s+user|some\s+users|subset\s+of\s+users)\b"),
+)
+
+# Insufficient impact details -> `medium`.
+_INSUFFICIENT_INFO_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"не\s+уточнено|бракує\s+відомостей|наслідки\s+не\s+уточнено"),
 )
 
 # Explicit confirmation that current features work without disruption -> `low`.
 _NO_DISRUPTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(усі|всі)\s+(дії|функції)\s+працюють"),
-    re.compile(r"поточн[ихі]\s+(збоїв|помилок)\s+нема"),
-    re.compile(r"функції\s+працюють|роботу\s+не\s+блокує|не\s+впливає\s+на\s+роботу"),
+    re.compile(r"(поточн[ихі]|наявн[ихі])\s+(збоїв|помилок|несправност[а-яіїєґ]*)\s+нема"),
+    re.compile(r"збоїв\s+(або\s+блокування\s+)?нема|несправност[а-яіїєґ]*\s+нема"),
+    re.compile(r"робот[аиу]\s+не\s+порушен|не\s+порушен[іоа]"),
+    re.compile(r"(функції|коментарів|дій)\s+працюють|застосунок\s+працює"),
+    re.compile(r"клієнт\s+його\s+ігнорує|обидва\s+посилання\s+справн"),
+    re.compile(r"роботу\s+не\s+блокує|не\s+впливає\s+на\s+роботу"),
 )
 
 # Active defect/malfunction indicators (used to distinguish real bugs from pure wishes).
@@ -338,19 +369,37 @@ class RuleBasedClassifier:
         has_outage = _matches_any(combined, _OUTAGE_PATTERNS)
 
         # High: complete unavailability of core function/product for all users without workaround.
-        if has_outage and has_all_users and not has_partial_scope and (has_no_workaround or not has_workaround):
+        if (
+            has_outage
+            and has_all_users
+            and not has_partial_scope
+            and not has_workaround
+            and has_no_workaround
+        ):
+            return "high"
+        if has_outage and has_all_users and not has_partial_scope and not has_workaround:
             return "high"
 
-        # Low: cosmetic defect, typo, docs/feature wish when current functionality works.
+        # Medium: explicit insufficient impact details, partial scope, or workaround.
+        if _matches_any(combined, _INSUFFICIENT_INFO_PATTERNS):
+            return "medium"
+        if has_partial_scope or has_workaround:
+            return "medium"
+
+        # Low: cosmetic defect, typo/text error in docs/FAQ, harmless artifact, or feature wish
+        # when current functionality works without disruption.
         has_cosmetic = _matches_any(combined, _COSMETIC_PATTERNS)
+        has_harmless = _matches_any(combined, _HARMLESS_ARTIFACT_PATTERNS)
         has_docs_or_wish = _matches_any(combined, _DOCS_OR_WISH_PATTERNS)
         has_no_disruption = _matches_any(combined, _NO_DISRUPTION_PATTERNS)
         has_active_failure = _matches_any(combined, _ACTIVE_FAILURE_PATTERNS)
 
-        if (has_cosmetic or has_docs_or_wish) and (has_no_disruption or not has_active_failure):
+        if has_no_disruption and (has_cosmetic or has_harmless or has_docs_or_wish):
+            return "low"
+        if (has_cosmetic or has_harmless or has_docs_or_wish) and not has_active_failure:
             return "low"
 
-        # Medium: partial failure, subset of users, workaround available, or insufficient impact details.
+        # Default when no explicit severity indicators match: `medium`.
         return "medium"
 
 
@@ -385,6 +434,17 @@ class MockLLM:
         return item
 
 
+def _resolve_ollama_allowed_hosts(
+    allowed_hosts: Iterable[str] | None = None,
+) -> frozenset[str]:
+    if allowed_hosts is not None:
+        return frozenset(h.strip().lower() for h in allowed_hosts if h.strip())
+    raw_env = os.getenv("OLLAMA_ALLOWED_HOSTS", "").strip()
+    if raw_env:
+        return frozenset(h.strip().lower() for h in raw_env.split(",") if h.strip())
+    return DEFAULT_OLLAMA_ALLOWED_HOSTS
+
+
 class OllamaProvider:
     """Isolated local Ollama adapter calling /api/generate without external API keys."""
 
@@ -393,38 +453,78 @@ class OllamaProvider:
         base_url: str | None = None,
         model: str | None = None,
         timeout: float = LLM_TIMEOUT_SECONDS,
+        allowed_hosts: Iterable[str] | None = None,
     ) -> None:
         self.base_url = (base_url or os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")).rstrip("/")
         self.model = model or os.getenv("OLLAMA_MODEL", "llama3.2")
         self.timeout = timeout
+        self.allowed_hosts = _resolve_ollama_allowed_hosts(allowed_hosts)
+
+    def _parse_endpoint(self) -> tuple[str, str, int | None, str]:
+        parsed = urllib.parse.urlparse(self.base_url)
+        scheme = parsed.scheme.lower()
+        if scheme not in ("http", "https"):
+            raise ProviderUnavailableError(
+                f"Ollama base_url uses disallowed scheme: {parsed.scheme!r}"
+            )
+        if parsed.username is not None or parsed.password is not None:
+            raise ProviderUnavailableError("Ollama base_url must not contain credentials")
+        hostname = (parsed.hostname or "").lower()
+        if not hostname or hostname not in self.allowed_hosts:
+            raise ProviderUnavailableError(
+                f"Ollama base_url host {hostname!r} is not in allowed hosts"
+            )
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ProviderUnavailableError("Ollama base_url has invalid port") from exc
+        base_path = parsed.path.rstrip("/")
+        endpoint_path = f"{base_path}/api/generate" if base_path else "/api/generate"
+        return scheme, hostname, port, endpoint_path
 
     def generate(self, prompt: str) -> str:
-        url = f"{self.base_url}/api/generate"
+        scheme, hostname, port, endpoint_path = self._parse_endpoint()
         payload = json.dumps(
             {"model": self.model, "prompt": prompt, "stream": False},
             ensure_ascii=False,
         ).encode("utf-8")
-        request = urllib.request.Request(
-            url,
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
+
+        conn: http.client.HTTPConnection = (
+            http.client.HTTPSConnection(hostname, port=port, timeout=self.timeout)
+            if scheme == "https"
+            else http.client.HTTPConnection(hostname, port=port, timeout=self.timeout)
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                body = response.read().decode("utf-8")
+            conn.request(
+                "POST",
+                endpoint_path,
+                body=payload,
+                headers={"Content-Type": "application/json"},
+            )
+            response = conn.getresponse()
+            if response.status >= 400:
+                raise ProviderUnavailableError(
+                    f"Ollama provider returned HTTP {response.status}"
+                )
+            raw_bytes = response.read(MAX_OLLAMA_HTTP_BODY_BYTES + 1)
         except (TimeoutError, socket.timeout) as exc:
             raise TimeoutError(f"Ollama request timed out after {self.timeout}s") from exc
-        except urllib.error.URLError as exc:
-            if isinstance(exc.reason, (TimeoutError, socket.timeout)):
-                raise TimeoutError(f"Ollama request timed out after {self.timeout}s") from exc
+        except ProviderUnavailableError:
+            raise
+        except (http.client.HTTPException, OSError) as exc:
             raise ProviderUnavailableError(f"Ollama provider unavailable: {exc}") from exc
-        except OSError as exc:
-            raise ProviderUnavailableError(f"Ollama provider unavailable: {exc}") from exc
+        finally:
+            conn.close()
+
+        if len(raw_bytes) > MAX_OLLAMA_HTTP_BODY_BYTES:
+            raise InvalidOutputError(
+                f"Ollama HTTP response exceeded {MAX_OLLAMA_HTTP_BODY_BYTES} bytes"
+            )
 
         try:
+            body = raw_bytes.decode("utf-8")
             parsed = json.loads(body)
-        except ValueError as exc:
+        except (UnicodeDecodeError, ValueError) as exc:
             raise InvalidOutputError("Ollama returned non-JSON response") from exc
 
         text = parsed.get("response") if isinstance(parsed, dict) else None

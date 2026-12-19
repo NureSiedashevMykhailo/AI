@@ -234,26 +234,30 @@ https://chatgpt.com/share/6b252252-5770-83eb-8371-7c27e8dc9155
 2. Реалізація FR-08 (app/triage.py, app/schemas.py, app/routes.py, app/main.py, data/category_cards.json)
    - Створено 4 картки категорій (C-ACCOUNT, C-BACKEND, C-FRONTEND, C-OTHER) у data/category_cards.json
      та добір select_cards (до 2 карток, tie-break: account -> backend -> frontend -> other).
-   - Реалізовано Suggestion (strict=True, extra="forbid", strip), RuleBasedClassifier,
-     TextProvider, MockLLM, OllamaProvider, TriageConfig, runtime-агент run_agent
-     (<= 2 виклики провайдера, <= 1 читання картки: lookup_card -> finish або finish)
-     та fallback на RuleBasedClassifier (disabled, invalid_output, timeout, unavailable).
+   - Реалізовано Suggestion (strict=True, extra="forbid", strip), RuleBasedClassifier (v1 -> v2 з узагальненими
+     правилами пріоритетів), TextProvider, MockLLM, захищений OllamaProvider (allowlist схем http/https
+     і хостів 127.0.0.1/localhost/::1, заборона credentials в URL, http.client, ліміт HTTP-тіла 64 KiB,
+     усунення Bandit B310 без # nosec), TriageConfig, runtime-агент run_agent (<= 2 виклики провайдера,
+     <= 1 читання картки: lookup_card -> finish або finish) та fallback на RuleBasedClassifier.
 
 3. tests/test_lr4_triage.py
-   - Додано 38 автотестів ЛР-04 (TRI-03, baseline/agent, схеми, > 4096 байтів,
-     таймаути/збої, select_cards tie-break, ін'єкції A1–A4, path-traversal).
-   - Разом із базовим набором T1 (145) повний прогін pytest: 183 passed; ruff: All checks passed!.
+   - 53 автотести ЛР-04 (38 базових + 15 за зауваженнями рецензента: 7 регресійних для v2,
+     7 тестів безпеки OllamaProvider та тест автономного запуску NFR-01 із блокуванням сокетів).
+   - Разом із базовим набором T1 (145) повний прогін pytest: 198 passed; ruff: All checks passed!.
 
-4. scripts/evaluate_triage.py та reports/lr4/
-   - Офлайн-оцінювання на 20 заявках data/triage-test.jsonl (TRI-01..TRI-20, TRIAGE_PROVIDER=disabled):
-     category_accuracy = 20/20 (1.0), macro_f1_category = 1.0, hit_at_2 = 20/20 (1.0),
-     priority_accuracy = 13/20 (0.65), both_accuracy = 13/20 (0.65); якість реальної LLM — N/A.
-   - Збережено звіти baseline-disabled.jsonl/.csv, metrics.json, summaries-review.json/.md
-     (ручна оцінка 5 summary), injections-a1-a4.jsonl, agent-comparison.jsonl/.md.
+4. scripts/evaluate_triage.py, data/triage-validation.jsonl та reports/lr4/
+   - Заморожена первинна оцінка v1 (lr4-baseline-disabled-v1, 7ad4636, 20 TRI): category=20/20,
+     priority=13/20 (0.65), both=13/20 (0.65), macro_f1=1.0, hit@2=20/20.
+   - Оновлена оцінка v2 (lr4-baseline-disabled-v2, 20 TRI): category=20/20, priority=20/20 (1.00),
+     both=20/20 (1.00), macro_f1=1.0, hit@2=20/20.
+   - Незалежний контрольний набір data/triage-validation.jsonl (VAL-01..VAL-12, 12 заявок):
+     category=12/12, priority=12/12 (1.00), both=12/12 (1.00), macro_f1=1.0, hit@2=12/12.
+   - Додаткові артефакти: comparison-v1-vs-v2.md, offline-proof.md (NFR-01: 0 мережевих викликів),
+     summaries-review.json/.md, injections-a1-a4.jsonl, agent-comparison.jsonl/.md; якість реальної LLM — N/A.
 
 5. docs/lab-04.md, docs/traceability.csv, docs/ai-log.md, README.md
-   - У docs/lab-04.md зафіксовано методику, метрики, розбір 7 розбіжностей за пріоритетом,
-     захист від ін'єкцій, парне порівняння baseline vs agent, аудит Bandit (B608 FP на
-     app/database.py:196 та B310 на app/triage.py:414 в OllamaProvider; # nosec = 0) і межі висновків.
-   - У docs/traceability.csv додано рядки для FR-08 (US-08 / AC-08-01..05);
-     у docs/ai-log.md додано Записи 24–25; у README.md — правила RuleBasedClassifier і команди ЛР-04.
+   - У docs/lab-04.md зафіксовано методику, порівняння v1 vs v2, незалежний набір VAL, захист від ін'єкцій,
+     парне порівняння baseline vs agent, аудит Bandit (0 нових попереджень після фіксу B310, лише FP B608 на
+     app/database.py:196, # nosec = 0), доказ NFR-01 (offline-proof.md) і межі висновків.
+   - У docs/traceability.csv додано рядки для FR-08 (US-08 / AC-08-01..05) та NFR-01;
+     у docs/ai-log.md додано Записи 24–26; у README.md — повний цикл ЛР1–ЛР4, правила v2 і команди перевірки.

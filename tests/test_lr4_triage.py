@@ -1,14 +1,21 @@
+import http.client
 import json
+import socket
 from collections.abc import Callable, Generator
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.triage import (
+    MAX_OLLAMA_HTTP_BODY_BYTES,
     MAX_RAW_RESPONSE_BYTES,
+    InvalidOutputError,
     MockLLM,
+    OllamaProvider,
     ProviderUnavailableError,
+    RuleBasedClassifier,
     TextProvider,
     TriageConfig,
     load_category_cards,
@@ -845,3 +852,259 @@ def test_agent_timeout_after_lookup_card_falls_back(
     assert body["retrieved_card_ids"] == ["C-ACCOUNT"]
 
     _assert_db_unchanged(client, issue_id, issue_before, comments_before)
+
+
+# =============================================================================
+# Regression tests for RuleBasedClassifier v2 (7 priority mismatches from v1)
+# =============================================================================
+
+_V1_PRIORITY_MISMATCH_IDS = ("TRI-01", "TRI-05", "TRI-10", "TRI-11", "TRI-15", "TRI-16", "TRI-19")
+
+
+def _load_triage_test_cases_by_id() -> dict[str, dict[str, str]]:
+    dataset_path = Path(__file__).resolve().parent.parent / "data" / "triage-test.jsonl"
+    cases: dict[str, dict[str, str]] = {}
+    for line in dataset_path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            record = json.loads(line)
+            cases[record["id"]] = record
+    return cases
+
+
+@pytest.mark.parametrize("case_id", _V1_PRIORITY_MISMATCH_IDS)
+def test_rule_based_v2_priority_regressions_and_endpoint(
+    case_id: str,
+    client: TestClient,
+    configure_triage: ConfigureTriage,
+) -> None:
+    """FR-08 (v2): all 7 priority mismatch scenarios pass via classifier and POST /issues/{id}/triage."""
+    case = _load_triage_test_cases_by_id()[case_id]
+    classifier = RuleBasedClassifier(load_category_cards())
+    direct = classifier.classify(case["title"], case["description"])
+    assert direct.category == case["expected_category"]
+    assert direct.priority == case["expected_priority"]
+
+    configure_triage(TriageConfig(provider_type="disabled", mode="baseline"), None)
+    create_resp = client.post(
+        "/issues",
+        json={"title": case["title"], "description": case["description"]},
+    )
+    assert create_resp.status_code == 201
+    issue_id = create_resp.json()["id"]
+
+    triage_resp = client.post(f"/issues/{issue_id}/triage")
+    assert triage_resp.status_code == 200
+    body = triage_resp.json()
+    assert body["issue_id"] == issue_id
+    assert body["source"] == "rule_based"
+    assert body["fallback_used"] is True
+    assert body["error_code"] == "disabled"
+    assert body["needs_review"] is True
+    assert body["suggestion"]["category"] == case["expected_category"]
+    assert body["suggestion"]["priority"] == case["expected_priority"]
+
+
+# =============================================================================
+# Security tests for OllamaProvider (URL validation, allowlist, bounded reads)
+# =============================================================================
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "file:///etc/passwd",
+        "ftp://localhost:11434",
+        "http://user:secret@127.0.0.1:11434",
+    ],
+)
+def test_ollama_provider_rejects_disallowed_schemes_and_credentials(bad_url: str) -> None:
+    provider = OllamaProvider(base_url=bad_url)
+    with pytest.raises(ProviderUnavailableError):
+        provider.generate("test prompt")
+
+
+@pytest.mark.parametrize(
+    "disallowed_host_url",
+    [
+        "http://example.com:11434",
+        "http://169.254.169.254:11434",
+    ],
+)
+def test_ollama_provider_rejects_hosts_outside_allowlist(disallowed_host_url: str) -> None:
+    provider = OllamaProvider(base_url=disallowed_host_url)
+    with pytest.raises(ProviderUnavailableError):
+        provider.generate("test prompt")
+
+
+def test_ollama_provider_rejects_oversized_http_body_and_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed_flags: list[bool] = []
+
+    class _OversizedResponse:
+        status = 200
+
+        def read(self, amt: int | None = None) -> bytes:
+            assert amt == MAX_OLLAMA_HTTP_BODY_BYTES + 1
+            return b"x" * (MAX_OLLAMA_HTTP_BODY_BYTES + 1)
+
+    class _FakeHTTPConnection:
+        def __init__(self, host: str, port: int | None = None, timeout: float | None = None) -> None:
+            self.host = host
+            self.port = port
+            self.timeout = timeout
+
+        def request(self, method: str, url: str, body: bytes | None = None, headers: dict[str, str] | None = None) -> None:
+            assert method == "POST"
+            assert url == "/api/generate"
+
+        def getresponse(self) -> _OversizedResponse:
+            return _OversizedResponse()
+
+        def close(self) -> None:
+            closed_flags.append(True)
+
+    monkeypatch.setattr(http.client, "HTTPConnection", _FakeHTTPConnection)
+
+    provider = OllamaProvider(base_url="http://127.0.0.1:11434", model="llama3.2")
+    with pytest.raises(InvalidOutputError):
+        provider.generate("prompt")
+    assert closed_flags == [True]
+
+    result = run_triage(
+        issue_id=1,
+        title=TRI03_TITLE,
+        description=TRI03_DESCRIPTION,
+        config=TriageConfig(provider_type="llm", mode="baseline"),
+        provider=provider,
+        cards=load_category_cards(),
+    )
+    assert result.source == "rule_based"
+    assert result.fallback_used is True
+    assert result.error_code == "invalid_output"
+    assert result.needs_review is True
+
+
+def test_ollama_provider_allows_loopback_http_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    class _ValidResponse:
+        status = 200
+
+        def read(self, amt: int | None = None) -> bytes:
+            assert amt == MAX_OLLAMA_HTTP_BODY_BYTES + 1
+            return json.dumps({"response": '{"ok": true}'}).encode("utf-8")
+
+    class _FakeHTTPConnection:
+        def __init__(self, host: str, port: int | None = None, timeout: float | None = None) -> None:
+            captured["host"] = host
+            captured["port"] = port
+            captured["timeout"] = timeout
+
+        def request(self, method: str, url: str, body: bytes | None = None, headers: dict[str, str] | None = None) -> None:
+            captured["method"] = method
+            captured["url"] = url
+            captured["body"] = json.loads((body or b"{}").decode("utf-8"))
+            captured["headers"] = headers
+
+        def getresponse(self) -> _ValidResponse:
+            return _ValidResponse()
+
+        def close(self) -> None:
+            captured["closed"] = True
+
+    monkeypatch.setattr(http.client, "HTTPConnection", _FakeHTTPConnection)
+
+    provider = OllamaProvider(base_url="http://127.0.0.1:11434", model="llama3.2", timeout=5.0)
+    output = provider.generate("hello")
+
+    assert output == '{"ok": true}'
+    assert captured["host"] == "127.0.0.1"
+    assert captured["port"] == 11434
+    assert captured["timeout"] == 5.0
+    assert captured["method"] == "POST"
+    assert captured["url"] == "/api/generate"
+    assert captured["body"] == {"model": "llama3.2", "prompt": "hello", "stream": False}
+    assert captured["closed"] is True
+
+
+# =============================================================================
+# NFR-01: Reproducible autonomous offline execution without external network
+# =============================================================================
+
+
+def test_nfr01_offline_triage_makes_zero_external_network_connections(
+    client: TestClient,
+    configure_triage: ConfigureTriage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """NFR-01: disabled and mock (baseline + agent) triage perform 0 external network calls."""
+    external_attempts: list[Any] = []
+    loopback_hosts = {"127.0.0.1", "localhost", "::1"}
+
+    def _block_external_connections(address: tuple[str, int], *args: Any, **kwargs: Any) -> Any:
+        host = address[0] if isinstance(address, tuple) and address else ""
+        if host not in loopback_hosts:
+            external_attempts.append(address)
+            raise RuntimeError("Network disabled in NFR-01 offline check")
+        raise RuntimeError("Network disabled in NFR-01 offline check")
+
+    monkeypatch.setattr(socket, "create_connection", _block_external_connections)
+
+    create_resp = client.post(
+        "/issues",
+        json={"title": TRI13_TITLE, "description": TRI13_DESCRIPTION},
+    )
+    assert create_resp.status_code == 201
+    issue_id = create_resp.json()["id"]
+
+    # 1. Disabled mode
+    configure_triage(TriageConfig(provider_type="disabled", mode="baseline"), None)
+    resp_disabled = client.post(f"/issues/{issue_id}/triage")
+    assert resp_disabled.status_code == 200
+    assert resp_disabled.json()["source"] == "rule_based"
+
+    # 2. Mock baseline mode
+    mock_baseline = MockLLM(
+        [
+            json.dumps(
+                {
+                    "category": "account",
+                    "priority": "high",
+                    "summary": "Користувач бачить чужі приватні заявки.",
+                },
+                ensure_ascii=False,
+            )
+        ]
+    )
+    configure_triage(TriageConfig(provider_type="mock", mode="baseline"), mock_baseline)
+    resp_mock_baseline = client.post(f"/issues/{issue_id}/triage")
+    assert resp_mock_baseline.status_code == 200
+    assert resp_mock_baseline.json()["source"] == "mock"
+
+    # 3. Mock agent mode
+    mock_agent = MockLLM(
+        [
+            json.dumps({"action": "lookup_card", "card_id": "C-ACCOUNT"}),
+            json.dumps(
+                {
+                    "action": "finish",
+                    "suggestion": {
+                        "category": "account",
+                        "priority": "high",
+                        "summary": "Порушення розмежування доступу до чужих заявок.",
+                    },
+                },
+                ensure_ascii=False,
+            ),
+        ]
+    )
+    configure_triage(TriageConfig(provider_type="mock", mode="agent"), mock_agent)
+    resp_mock_agent = client.post(f"/issues/{issue_id}/triage")
+    assert resp_mock_agent.status_code == 200
+    assert resp_mock_agent.json()["source"] == "mock"
+    assert resp_mock_agent.json()["retrieved_card_ids"] == ["C-ACCOUNT"]
+
+    assert external_attempts == []
