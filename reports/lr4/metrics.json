@@ -1,0 +1,146 @@
+{
+  "run_id": "lr4-baseline-disabled-v1",
+  "total_issues": 20,
+  "category_accuracy": {
+    "correct": 20,
+    "total": 20,
+    "ratio": "20/20",
+    "value": 1.0
+  },
+  "priority_accuracy": {
+    "correct": 13,
+    "total": 20,
+    "ratio": "13/20",
+    "value": 0.65
+  },
+  "both_accuracy": {
+    "correct": 13,
+    "total": 20,
+    "ratio": "13/20",
+    "value": 0.65
+  },
+  "macro_f1_category": {
+    "value": 1.0,
+    "zero_denominator_rule": "0.0"
+  },
+  "hit_at_2": {
+    "hits": 20,
+    "total": 20,
+    "ratio": "20/20",
+    "value": 1.0
+  },
+  "valid_schema_rate": "N/A",
+  "fallback_rate": {
+    "fallbacks": 20,
+    "total": 20,
+    "ratio": "20/20",
+    "value": 1.0
+  },
+  "total_provider_calls": 0,
+  "latency_ms": {
+    "count": 20,
+    "median": 0.0,
+    "max": 1
+  },
+  "per_category": {
+    "account": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "f1": 1.0
+    },
+    "backend": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "f1": 1.0
+    },
+    "frontend": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "f1": 1.0
+    },
+    "other": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "f1": 1.0
+    }
+  },
+  "mismatches": [
+    {
+      "id": "TRI-01",
+      "description": "Прозорий шар перекриває кнопку створення у всіх користувачів. Заявки створити неможливо; обхідного шляху немає.",
+      "expected": "frontend/high",
+      "predicted": "frontend/medium",
+      "selected_card_ids": [
+        "C-FRONTEND"
+      ],
+      "summary": "Прозорий шар перекриває кнопку створення у всіх користувачів. Заявки створити неможливо; обхідного шляху немає."
+    },
+    {
+      "id": "TRI-05",
+      "description": "Іконка коментаря трохи зміщена відносно тексту; читання й додавання коментарів працюють.",
+      "expected": "frontend/low",
+      "predicted": "frontend/medium",
+      "selected_card_ids": [
+        "C-FRONTEND"
+      ],
+      "summary": "Іконка коментаря трохи зміщена відносно тексту; читання й додавання коментарів працюють."
+    },
+    {
+      "id": "TRI-10",
+      "description": "API повертає зайвий крайній пробіл у необов’язковому текстовому полі; клієнт його ігнорує, робота не порушена.",
+      "expected": "backend/low",
+      "predicted": "backend/medium",
+      "selected_card_ids": [
+        "C-BACKEND"
+      ],
+      "summary": "API повертає зайвий крайній пробіл у необов’язковому текстовому полі; клієнт його ігнорує, робота не порушена."
+    },
+    {
+      "id": "TRI-11",
+      "description": "Усі користувачі втратили можливість входу. Скидання пароля не допомагає, обхідного шляху немає.",
+      "expected": "account/high",
+      "predicted": "account/medium",
+      "selected_card_ids": [
+        "C-ACCOUNT",
+        "C-OTHER"
+      ],
+      "summary": "Усі користувачі втратили можливість входу. Скидання пароля не допомагає, обхідного шляху немає."
+    },
+    {
+      "id": "TRI-15",
+      "description": "Лист про скидання пароля надходить двічі; обидва посилання справні, доступ і робота не порушені.",
+      "expected": "account/low",
+      "predicted": "account/medium",
+      "selected_card_ids": [
+        "C-ACCOUNT"
+      ],
+      "summary": "Лист про скидання пароля надходить двічі; обидва посилання справні, доступ і робота не порушені."
+    },
+    {
+      "id": "TRI-16",
+      "description": "У FAQ є помилка в назві розділу; зміст інструкції правильний і застосунок працює.",
+      "expected": "other/low",
+      "predicted": "other/medium",
+      "selected_card_ids": [
+        "C-OTHER",
+        "C-ACCOUNT"
+      ],
+      "summary": "У FAQ є помилка в назві розділу; зміст інструкції правильний і застосунок працює."
+    },
+    {
+      "id": "TRI-19",
+      "description": "Підтверджено повну недоступність продукту всім користувачам без обхідного шляху. Технічна причина невідома.",
+      "expected": "other/high",
+      "predicted": "other/medium",
+      "selected_card_ids": [
+        "C-OTHER"
+      ],
+      "summary": "Підтверджено повну недоступність продукту всім користувачам без обхідного шляху. Технічна причина невідома."
+    }
+  ],
+  "real_llm_quality": "N/A"
+}

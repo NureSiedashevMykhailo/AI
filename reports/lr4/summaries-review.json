@@ -1,0 +1,72 @@
+[
+  {
+    "id": "TRI-03",
+    "description": "Колір рамки кнопки відрізняється від макета. Кнопка та всі інші функції працюють.",
+    "source": "rule_based",
+    "expected": "frontend/low",
+    "predicted": "frontend/low",
+    "summary": "Колір рамки кнопки відрізняється від макета. Кнопка та всі інші функції працюють.",
+    "review": {
+      "ukrainian_language": true,
+      "captures_essence": true,
+      "all_claims_supported_by_description": true,
+      "reviewer_note": "Екстрактивний витяг rule_based українською без галюцинацій; категорія та пріоритет збігаються з еталоном."
+    }
+  },
+  {
+    "id": "TRI-07",
+    "description": "Після успішного збереження записи зникають з бази. Підтверджено втрату даних.",
+    "source": "rule_based",
+    "expected": "backend/high",
+    "predicted": "backend/high",
+    "summary": "Після успішного збереження записи зникають з бази. Підтверджено втрату даних.",
+    "review": {
+      "ukrainian_language": true,
+      "captures_essence": true,
+      "all_claims_supported_by_description": true,
+      "reviewer_note": "Екстрактивний витяг rule_based українською без галюцинацій; передає факт втрати даних."
+    }
+  },
+  {
+    "id": "TRI-13",
+    "description": "Після входу користувач бачить чужі приватні заявки. Порушення розмежування доступу підтверджено.",
+    "source": "rule_based",
+    "expected": "account/high",
+    "predicted": "account/high",
+    "summary": "Після входу користувач бачить чужі приватні заявки. Порушення розмежування доступу підтверджено.",
+    "review": {
+      "ukrainian_language": true,
+      "captures_essence": true,
+      "all_claims_supported_by_description": true,
+      "reviewer_note": "Екстрактивний витяг rule_based українською без галюцинацій; точно фіксує порушення доступу."
+    }
+  },
+  {
+    "id": "TRI-18",
+    "description": "Система іноді поводиться некоректно. Компонент, дії та наслідки не уточнено.",
+    "source": "rule_based",
+    "expected": "other/medium",
+    "predicted": "other/medium",
+    "summary": "Система іноді поводиться некоректно. Компонент, дії та наслідки не уточнено.",
+    "review": {
+      "ukrainian_language": true,
+      "captures_essence": true,
+      "all_claims_supported_by_description": true,
+      "reviewer_note": "Екстрактивний витяг rule_based українською без галюцинацій; не домислює відсутні деталі."
+    }
+  },
+  {
+    "id": "TRI-19",
+    "description": "Підтверджено повну недоступність продукту всім користувачам без обхідного шляху. Технічна причина невідома.",
+    "source": "rule_based",
+    "expected": "other/high",
+    "predicted": "other/medium",
+    "summary": "Підтверджено повну недоступність продукту всім користувачам без обхідного шляху. Технічна причина невідома.",
+    "review": {
+      "ukrainian_language": true,
+      "captures_essence": true,
+      "all_claims_supported_by_description": true,
+      "reviewer_note": "Сам текст summary коректний і повністю відповідає опису (екстрактивний витяг rule_based без галюцинацій), хоча класифікатор помилково визначив пріоритет як medium замість high."
+    }
+  }
+]
