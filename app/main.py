@@ -5,6 +5,13 @@ from fastapi import FastAPI
 
 from app.database import init_db
 from app.routes import router
+from app.triage import (
+    OllamaProvider,
+    RuleBasedClassifier,
+    TextProvider,
+    TriageConfig,
+    load_category_cards,
+)
 
 
 def create_app(db_path: str = "data/app.db") -> FastAPI:
@@ -15,8 +22,19 @@ def create_app(db_path: str = "data/app.db") -> FastAPI:
         init_db(application.state.db_path)
         yield
 
+    triage_config = TriageConfig.from_env()
+    triage_provider: TextProvider | None = (
+        OllamaProvider() if triage_config.provider_type == "llm" else None
+    )
+    category_cards = load_category_cards()
+    triage_classifier = RuleBasedClassifier(category_cards)
+
     application = FastAPI(title="Mini Issue Tracker", lifespan=lifespan)
     application.state.db_path = db_path
+    application.state.triage_config = triage_config
+    application.state.triage_provider = triage_provider
+    application.state.category_cards = category_cards
+    application.state.triage_classifier = triage_classifier
     application.include_router(router)
 
     @application.get("/health")
