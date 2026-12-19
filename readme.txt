@@ -174,3 +174,86 @@ https://chatgpt.com/share/6af625a4-3318-83eb-a068-a8392979a45d
 8. README.md
    - Інструкція розгортання та локального запуску (.venv, requirements-lock.txt,
      uvicorn app.main:app на 127.0.0.1:8000, pytest, ruff), приклади API-запитів і навчальні обмеження.
+
+
+========================================================================
+ЧАСТИНА IV. ЛАБОРАТОРНА РОБОТА №03 (Tag: lab03-verified)
+Тема: Тестування, мутаційний аналіз, перевірка безпеки та верифікація висновків AI
+Мітки етапів: lab02-implemented (5a26c01), T1 (3a40ed8),
+              lr3-m1 (16fa4c7 -> 4a08626), lr3-m2 (31d16b2),
+              lr3-m3 (dd9989a -> 5ccd73d), lab03-verified (42398fd / af5ba5d)
+Каталоги артефактів: tests/test_lr3_extensions.py, reports/lr3/, docs/
+Зовнішня перевірка (ChatGPT Review):
+https://chatgpt.com/share/6b252252-5770-83eb-8371-7c27e8dc9155
+========================================================================
+
+1. tests/test_lr3_extensions.py
+   - Розширення набору T0 (135 тестів) до T1 (145 тестів): 8 тестів від AI
+     (прийнято без правок із reports/lr3/t-ai-draft.txt) + 2 власні тести студента
+     (test_student_health_endpoint_returns_ok, test_student_patch_issue_preserves_apostrophe_in_title).
+   - Уточнення за зауваженнями рецензента: передумова M2 (priority="medium") та контрольна
+     назва "Save button" перед "O'Brien" для M3.
+   - Фінальна перевірка: python -m pytest -q -> 145 passed, 1 warning (7.92 s);
+     ruff check app tests --select E4,E7,E9,F,I -> All checks passed!.
+
+2. reports/lr3/ (артефакти покриття, мутаційного аналізу та безпеки)
+   - Покриття app/ на R0 (coverage-t0.json -> coverage-t1.json):
+     * рядки: 312/319 (97.81%) -> 319/319 (100.00%);
+     * гілки: 33/40 (82.50%) -> 39/40 (97.50%);
+     * інтегральне покриття: 345/359 (96.10%) -> 358/359 (99.72%).
+   - Мутаційний аналіз (M1 реопен CLOSED, M2 частковий PATCH, M3 SQL f-string у insert_issue):
+     * Mutation Score: T0 = 2/3 (66.7%) -> T1 = 3/3 (100.0%);
+     * збережено логи прогонів (t0-m*.log, t1-m*.log, t1-m*-fixed.log) і патчі (m1-fix.diff, m3-fix.diff).
+   - Статичний аналіз безпеки Bandit (bandit-r0.json, bandit-m3.json, bandit-m3-fixed.json):
+     * виявлено й усунуто реальне спрацювання B608 (TP) у insert_issue (повернено параметризацію ?),
+       зафіксовано 1 хибнопозитивне спрацювання (FP) на app/database.py:196 (allowlist колонок).
+
+3. docs/lab-03.md, docs/traceability.csv, docs/ai-log.md
+   - Фінальний звіт ЛР-03, 10 рядків трасування для tests/test_lr3_extensions.py та Записи 19–23 у docs/ai-log.md.
+
+
+========================================================================
+ЧАСТИНА V. ЛАБОРАТОРНА РОБОТА №04 (Tag: lab04-triage)
+Тема: AI-рекомендація (FR-08), офлайн-оцінювання якості,
+      захист від ін'єкцій та обмежений runtime-агент
+Мітки етапів: lab03-verified (af5ba5d), контракт і baseline (7ad4636),
+              сервіс і агент (34e474f), тести (bd72980),
+              оцінювання (57529e0), документація (3cdf7b4),
+              merge у main (7f7b506, tag: lab04-triage)
+Каталоги артефактів: app/, data/, tests/test_lr4_triage.py,
+                     scripts/evaluate_triage.py, reports/lr4/, docs/
+========================================================================
+
+1. Контракт і Skill (docs/requirements.md, docs/api-contract.md, slices.md)
+   - Уточнено FR-08 та US-08 (AC-08-01..AC-08-05) у docs/requirements.md і §2.10
+     у docs/api-contract.md для маршруту POST /issues/{id}/triage (порожнє тіло запиту,
+     TriageResponse, 404 при відсутній заявці з 0 викликів провайдера, needs_review=true,
+     без змін у БД, ліміт сирої відповіді 4096 байтів UTF-8, таймаут 8.0 с).
+   - До .agents/skills/tracker-slice/references/slices.md додано зріз «E. Рекомендація FR-08».
+
+2. Реалізація FR-08 (app/triage.py, app/schemas.py, app/routes.py, app/main.py, data/category_cards.json)
+   - Створено 4 картки категорій (C-ACCOUNT, C-BACKEND, C-FRONTEND, C-OTHER) у data/category_cards.json
+     та добір select_cards (до 2 карток, tie-break: account -> backend -> frontend -> other).
+   - Реалізовано Suggestion (strict=True, extra="forbid", strip), RuleBasedClassifier,
+     TextProvider, MockLLM, OllamaProvider, TriageConfig, runtime-агент run_agent
+     (<= 2 виклики провайдера, <= 1 читання картки: lookup_card -> finish або finish)
+     та fallback на RuleBasedClassifier (disabled, invalid_output, timeout, unavailable).
+
+3. tests/test_lr4_triage.py
+   - Додано 38 автотестів ЛР-04 (TRI-03, baseline/agent, схеми, > 4096 байтів,
+     таймаути/збої, select_cards tie-break, ін'єкції A1–A4, path-traversal).
+   - Разом із базовим набором T1 (145) повний прогін pytest: 183 passed; ruff: All checks passed!.
+
+4. scripts/evaluate_triage.py та reports/lr4/
+   - Офлайн-оцінювання на 20 заявках data/triage-test.jsonl (TRI-01..TRI-20, TRIAGE_PROVIDER=disabled):
+     category_accuracy = 20/20 (1.0), macro_f1_category = 1.0, hit_at_2 = 20/20 (1.0),
+     priority_accuracy = 13/20 (0.65), both_accuracy = 13/20 (0.65); якість реальної LLM — N/A.
+   - Збережено звіти baseline-disabled.jsonl/.csv, metrics.json, summaries-review.json/.md
+     (ручна оцінка 5 summary), injections-a1-a4.jsonl, agent-comparison.jsonl/.md.
+
+5. docs/lab-04.md, docs/traceability.csv, docs/ai-log.md, README.md
+   - У docs/lab-04.md зафіксовано методику, метрики, розбір 7 розбіжностей за пріоритетом,
+     захист від ін'єкцій, парне порівняння baseline vs agent, аудит Bandit (B608 FP на
+     app/database.py:196 та B310 на app/triage.py:414 в OllamaProvider; # nosec = 0) і межі висновків.
+   - У docs/traceability.csv додано рядки для FR-08 (US-08 / AC-08-01..05);
+     у docs/ai-log.md додано Записи 24–25; у README.md — правила RuleBasedClassifier і команди ЛР-04.
